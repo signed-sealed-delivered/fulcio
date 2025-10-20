@@ -84,7 +84,7 @@ func (c *CertAuthorityService) Close() error {
 // https://pkg.go.dev/google.golang.org/genproto/googleapis/cloud/security/privateca/v1#PublicKey_KeyType
 func getPubKeyFormat(pemBytes []byte) (privatecapb.PublicKey_KeyFormat, error) {
 	block, _ := pem.Decode(pemBytes)
-	pub, err := x509.ParsePKIXPublicKey(block.Bytes)
+	pub, err := cryptoutils.UnmarshalDERToPublicKey(block.Bytes)
 	if err != nil {
 		return 0, fmt.Errorf("failed to parse public key: %w", err)
 	}
