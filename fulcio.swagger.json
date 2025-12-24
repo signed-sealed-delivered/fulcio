@@ -52,6 +52,29 @@
         ]
       }
     },
+    "/api/v2/mtc/publicKeys": {
+      "get": {
+        "summary": "*\nReturns the MTC (Merkle Tree Certificate) signing public keys for this Fulcio instance.\nThese keys are used to sign MTC subtree roots and are required for verifying MTC certificates.",
+        "operationId": "CA_GetMTCPublicKeys",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v2MTCPublicKeys"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "tags": [
+          "CA"
+        ]
+      }
+    },
     "/api/v2/signingCert": {
       "post": {
         "summary": "*\nReturns an X.509 certificate created by the Fulcio certificate authority for the given request parameters",
@@ -192,6 +215,41 @@
         }
       }
     },
+    "v2CertificateInclusionProof": {
+      "type": "object",
+      "properties": {
+        "leafIndex": {
+          "type": "string",
+          "format": "int64",
+          "description": "The index of this certificate within the batch (0-based)."
+        },
+        "hashes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "byte"
+          },
+          "description": "The sibling hashes along the path from leaf to root."
+        }
+      },
+      "description": "CertificateInclusionProof proves that a specific certificate is included in a\nFulcio batch by providing the Merkle path from the certificate's leaf hash to\nthe batch's subtree root.",
+      "required": [
+        "leafIndex",
+        "hashes"
+      ]
+    },
+    "v2Checkpoint": {
+      "type": "object",
+      "properties": {
+        "envelope": {
+          "type": "string"
+        }
+      },
+      "description": "Checkpoint is the signed log checkpoint from Rekor.",
+      "required": [
+        "envelope"
+      ]
+    },
     "v2Configuration": {
       "type": "object",
       "properties": {
@@ -214,6 +272,165 @@
           "title": "The OIDC token that identifies the caller"
         }
       }
+    },
+    "v2Extension": {
+      "type": "object",
+      "properties": {
+        "oid": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string",
+          "format": "byte"
+        }
+      },
+      "description": "Extension represents a certificate extension for OIDC claims and metadata.",
+      "required": [
+        "oid",
+        "value"
+      ]
+    },
+    "v2InclusionProof": {
+      "type": "object",
+      "properties": {
+        "logIndex": {
+          "type": "string",
+          "format": "int64"
+        },
+        "rootHash": {
+          "type": "string",
+          "format": "byte"
+        },
+        "treeSize": {
+          "type": "string",
+          "format": "int64"
+        },
+        "hashes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "byte"
+          }
+        },
+        "checkpoint": {
+          "$ref": "#/definitions/v2Checkpoint",
+          "description": "Checkpoint is the signed tree head that the inclusion proof is based on.\nThis checkpoint is atomically consistent with the root_hash and tree_size."
+        }
+      },
+      "description": "InclusionProof shows certificate inclusion in the transparency log.",
+      "required": [
+        "logIndex",
+        "rootHash",
+        "treeSize",
+        "hashes",
+        "checkpoint"
+      ]
+    },
+    "v2MTCCertificate": {
+      "type": "object",
+      "properties": {
+        "tbsCertificateLogEntry": {
+          "$ref": "#/definitions/v2TBSCertificateLogEntry",
+          "description": "The certificate entry that was logged to Rekor via the Fulcio batch."
+        },
+        "mtcProof": {
+          "$ref": "#/definitions/v2MTCProof",
+          "description": "The proof material for verification."
+        }
+      },
+      "description": "MTCCertificate is a Merkle Tree Certificate containing a compact certificate\nformat and all verification material.",
+      "required": [
+        "tbsCertificateLogEntry",
+        "mtcProof"
+      ]
+    },
+    "v2MTCProof": {
+      "type": "object",
+      "properties": {
+        "inclusionProof": {
+          "$ref": "#/definitions/v2InclusionProof",
+          "description": "The Merkle inclusion proof showing that the Fulcio batch is included in\nthe Rekor transparency log."
+        },
+        "subtreeSignatures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v2SubtreeSignature"
+          },
+          "description": "One or more signatures over the Fulcio batch subtree roots.\n\nVerifiers MUST successfully verify at least one signature from a trusted CA\nto consider the certificate valid."
+        },
+        "checkpoint": {
+          "$ref": "#/definitions/v2Checkpoint",
+          "description": "The signed checkpoint from the transparency log.\n\nVerifiers MUST verify the checkpoint signature and ensure the root hash\nmatches the one from the inclusion proof."
+        },
+        "logId": {
+          "type": "string",
+          "format": "byte",
+          "description": "The transparency log identifier."
+        },
+        "integratedTime": {
+          "type": "string",
+          "format": "int64",
+          "description": "The UNIX timestamp (seconds since epoch) when the batch was integrated into the\ntransparency log.\n\nThis timestamp is provided by Rekor and MUST be within the validity period\nof the TBSCertificateLogEntry (between not_before and not_after)."
+        },
+        "certificateInclusionProof": {
+          "$ref": "#/definitions/v2CertificateInclusionProof",
+          "description": "Proof that this certificate is included in the Fulcio batch."
+        },
+        "hashedrekordSignature": {
+          "type": "string",
+          "format": "byte",
+          "description": "The signature that was uploaded to Rekor in the hashedrekord entry."
+        },
+        "hashedrekordKeyId": {
+          "type": "string",
+          "format": "byte",
+          "description": "The SHA-256 hash of the DER-encoded Fulcio CA public key that was included\nin the hashedrekord entry uploaded to Rekor."
+        }
+      },
+      "description": "MTCProof contains all verification material for a Merkle Tree Certificate.",
+      "required": [
+        "inclusionProof",
+        "subtreeSignatures",
+        "checkpoint",
+        "logId",
+        "integratedTime",
+        "certificateInclusionProof",
+        "hashedrekordSignature",
+        "hashedrekordKeyId"
+      ]
+    },
+    "v2MTCPublicKey": {
+      "type": "object",
+      "properties": {
+        "publicKeyPem": {
+          "type": "string",
+          "title": "The public key in PEM-encoded PKIX format"
+        },
+        "algorithm": {
+          "type": "string",
+          "title": "The signature algorithm used with this key"
+        },
+        "keyHint": {
+          "type": "string",
+          "title": "Optional key hint to identify which key signed a subtree (base64-encoded SHA-256 hash of the public key)"
+        }
+      },
+      "description": "A single MTC signing public key with metadata."
+    },
+    "v2MTCPublicKeys": {
+      "type": "object",
+      "properties": {
+        "publicKeys": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v2MTCPublicKey"
+          },
+          "description": "The public keys used to sign MTC subtree roots.\nClients must trust at least one of these keys to verify MTC certificates."
+        }
+      },
+      "description": "The MTC signing public keys for this Fulcio instance."
     },
     "v2OIDCIssuer": {
       "type": "object",
@@ -290,6 +507,9 @@
         },
         "signedCertificateEmbeddedSct": {
           "$ref": "#/definitions/v2SigningCertificateEmbeddedSCT"
+        },
+        "mtcCertificate": {
+          "$ref": "#/definitions/v2MTCCertificate"
         }
       }
     },
@@ -315,6 +535,70 @@
           "description": "The certificate chain serialized with the leaf certificate first, followed\nby all intermediate certificates (if present), finishing with the root certificate.\n\nAll values are PEM-encoded certificates.\n\nThe leaf certificate contains an embedded Signed Certificate Timestamp (SCT) to\nverify inclusion of the certificate in a log. The SCT format is a SignedCertificateTimestampList,\nas defined in https://datatracker.ietf.org/doc/html/rfc6962#section-3.3"
         }
       }
+    },
+    "v2SubtreeSignature": {
+      "type": "object",
+      "properties": {
+        "algorithm": {
+          "type": "string"
+        },
+        "signature": {
+          "type": "string",
+          "format": "byte"
+        },
+        "subtreeRoot": {
+          "type": "string",
+          "format": "byte"
+        },
+        "treeSize": {
+          "type": "string",
+          "format": "int64"
+        },
+        "keyHint": {
+          "type": "string"
+        }
+      },
+      "description": "SubtreeSignature is a signature over a Merkle subtree root.",
+      "required": [
+        "algorithm",
+        "signature",
+        "subtreeRoot",
+        "treeSize"
+      ]
+    },
+    "v2TBSCertificateLogEntry": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "string"
+        },
+        "extensions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v2Extension"
+          }
+        },
+        "pubKeyHash": {
+          "type": "string",
+          "format": "byte"
+        },
+        "notBefore": {
+          "type": "string",
+          "format": "int64"
+        },
+        "notAfter": {
+          "type": "string",
+          "format": "int64"
+        }
+      },
+      "description": "TBSCertificateLogEntry is the compact certificate format for MTC batching.",
+      "required": [
+        "subject",
+        "pubKeyHash",
+        "notBefore",
+        "notAfter"
+      ]
     },
     "v2TrustBundle": {
       "type": "object",

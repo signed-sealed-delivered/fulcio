@@ -83,6 +83,16 @@ service CA {
           get: "/api/v2/configuration"
         };
     }
+
+    /**
+     * Returns the MTC (Merkle Tree Certificate) signing public keys for this Fulcio instance.
+     * These keys are used to sign MTC subtree roots and are required for verifying MTC certificates.
+     */
+    rpc GetMTCPublicKeys (GetMTCPublicKeysRequest) returns (MTCPublicKeys) {
+        option (google.api.http) = {
+          get: "/api/v2/mtc/publicKeys"
+        };
+    }
 }
 
 message CreateSigningCertificateRequest {
@@ -148,6 +158,7 @@ message SigningCertificate {
     oneof certificate {
         SigningCertificateDetachedSCT signed_certificate_detached_sct = 1;
         SigningCertificateEmbeddedSCT signed_certificate_embedded_sct = 2;
+        MTCCertificate mtc_certificate = 3;
     }
 }
 
@@ -186,6 +197,106 @@ message SigningCertificateEmbeddedSCT {
     CertificateChain chain = 1;
 }
 
+// Extension represents a certificate extension for OIDC claims and metadata.
+message Extension {
+    string oid = 1 [(google.api.field_behavior) = REQUIRED];
+    bytes value = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// TBSCertificateLogEntry is the compact certificate format for MTC batching.
+message TBSCertificateLogEntry {
+    string subject = 1 [(google.api.field_behavior) = REQUIRED];
+    repeated Extension extensions = 2;
+    bytes pub_key_hash = 3 [(google.api.field_behavior) = REQUIRED];
+    int64 not_before = 4 [(google.api.field_behavior) = REQUIRED];
+    int64 not_after = 5 [(google.api.field_behavior) = REQUIRED];
+}
+
+// SubtreeSignature is a signature over a Merkle subtree root.
+message SubtreeSignature {
+    string algorithm = 1 [(google.api.field_behavior) = REQUIRED];
+    bytes signature = 2 [(google.api.field_behavior) = REQUIRED];
+    bytes subtree_root = 3 [(google.api.field_behavior) = REQUIRED];
+    int64 tree_size = 4 [(google.api.field_behavior) = REQUIRED];
+    string key_hint = 5;
+}
+
+// InclusionProof shows certificate inclusion in the transparency log.
+message InclusionProof {
+    int64 log_index = 1 [(google.api.field_behavior) = REQUIRED];
+    bytes root_hash = 2 [(google.api.field_behavior) = REQUIRED];
+    int64 tree_size = 3 [(google.api.field_behavior) = REQUIRED];
+    repeated bytes hashes = 4 [(google.api.field_behavior) = REQUIRED];
+    // Checkpoint is the signed tree head that the inclusion proof is based on.
+    // This checkpoint is atomically consistent with the root_hash and tree_size.
+    Checkpoint checkpoint = 5 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Checkpoint is the signed log checkpoint from Rekor.
+message Checkpoint {
+    string envelope = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// CertificateInclusionProof proves that a specific certificate is included in a
+// Fulcio batch by providing the Merkle path from the certificate's leaf hash to
+// the batch's subtree root.
+message CertificateInclusionProof {
+    // The index of this certificate within the batch (0-based).
+    int64 leaf_index = 1 [(google.api.field_behavior) = REQUIRED];
+
+    // The sibling hashes along the path from leaf to root.
+    repeated bytes hashes = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// MTCProof contains all verification material for a Merkle Tree Certificate.
+message MTCProof {
+    // The Merkle inclusion proof showing that the Fulcio batch is included in
+    // the Rekor transparency log.
+    InclusionProof inclusion_proof = 1 [(google.api.field_behavior) = REQUIRED];
+
+    // One or more signatures over the Fulcio batch subtree roots.
+    //
+    // Verifiers MUST successfully verify at least one signature from a trusted CA
+    // to consider the certificate valid.
+    repeated SubtreeSignature subtree_signatures = 2 [(google.api.field_behavior) = REQUIRED];
+
+    // The signed checkpoint from the transparency log.
+    //
+    // Verifiers MUST verify the checkpoint signature and ensure the root hash
+    // matches the one from the inclusion proof.
+    Checkpoint checkpoint = 3 [(google.api.field_behavior) = REQUIRED];
+
+    // The transparency log identifier.
+    bytes log_id = 4 [(google.api.field_behavior) = REQUIRED];
+
+    // The UNIX timestamp (seconds since epoch) when the batch was integrated into the
+    // transparency log.
+    //
+    // This timestamp is provided by Rekor and MUST be within the validity period
+    // of the TBSCertificateLogEntry (between not_before and not_after).
+    int64 integrated_time = 5 [(google.api.field_behavior) = REQUIRED];
+
+    // Proof that this certificate is included in the Fulcio batch.
+    CertificateInclusionProof certificate_inclusion_proof = 6 [(google.api.field_behavior) = REQUIRED];
+
+    // The signature that was uploaded to Rekor in the hashedrekord entry.
+    bytes hashedrekord_signature = 7 [(google.api.field_behavior) = REQUIRED];
+
+    // The SHA-256 hash of the DER-encoded Fulcio CA public key that was included
+    // in the hashedrekord entry uploaded to Rekor.
+    bytes hashedrekord_key_id = 8 [(google.api.field_behavior) = REQUIRED];
+}
+
+// MTCCertificate is a Merkle Tree Certificate containing a compact certificate
+// format and all verification material.
+message MTCCertificate {
+    // The certificate entry that was logged to Rekor via the Fulcio batch.
+    TBSCertificateLogEntry tbs_certificate_log_entry = 1 [(google.api.field_behavior) = REQUIRED];
+
+    // The proof material for verification.
+    MTCProof mtc_proof = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
 // This is created for forward compatibility in case we want to add fields to the TrustBundle service in the future
 message GetTrustBundleRequest {
 }
@@ -220,6 +331,27 @@ message GetConfigurationRequest {
 message Configuration {
     // The OIDC issuers supported by this Fulcio instance.
     repeated OIDCIssuer issuers = 1;
+}
+
+// This is created for forward compatibility in case we want to add fields in the future.
+message GetMTCPublicKeysRequest {
+}
+
+// The MTC signing public keys for this Fulcio instance.
+message MTCPublicKeys {
+    // The public keys used to sign MTC subtree roots.
+    // Clients must trust at least one of these keys to verify MTC certificates.
+    repeated MTCPublicKey public_keys = 1;
+}
+
+// A single MTC signing public key with metadata.
+message MTCPublicKey {
+    // The public key in PEM-encoded PKIX format
+    string public_key_pem = 1;
+    // The signature algorithm used with this key
+    string algorithm = 2;
+    // Optional key hint to identify which key signed a subtree (base64-encoded SHA-256 hash of the public key)
+    string key_hint = 3;
 }
 
 // Metadata about an OIDC issuer.

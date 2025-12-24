@@ -47,6 +47,7 @@ import (
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/sigstore/fulcio/pkg/batching"
 	certauth "github.com/sigstore/fulcio/pkg/ca"
 	"github.com/sigstore/fulcio/pkg/ca/ephemeralca"
 	"github.com/sigstore/fulcio/pkg/ca/fileca"
@@ -131,6 +132,12 @@ func newServeCmd() *cobra.Command {
 		v1.PublicKeyDetails_PKIX_RSA_PKCS1V15_4096_SHA256,
 		v1.PublicKeyDetails_PKIX_ED25519,
 	}), "the list of allowed client signing algorithms")
+
+	cmd.Flags().Bool("mtc-batching-enabled", false, "Enable MTC (Merkle Tree Certificate) batching ")
+	cmd.Flags().String("rekor-url", "", "Rekor server URL for MTC batch uploads (required when mtc-batching-enabled is true)")
+	cmd.Flags().Duration("mtc-batch-interval", 2*time.Second, "Maximum time to wait before processing an MTC batch")
+	cmd.Flags().Int("mtc-batch-size-threshold", 2500, "Number of requests that triggers immediate MTC batch processing")
+	cmd.Flags().Int("mtc-max-queue-size", 10000, "Maximum number of requests that can be queued for MTC batching")
 
 	// convert "http-host" flag to "host" and "http-port" flag to be "port"
 	cmd.Flags().SetNormalizeFunc(func(_ *pflag.FlagSet, name string) pflag.NormalizedName {
@@ -450,6 +457,59 @@ func checkServeCmdConfigFile() error {
 	return nil
 }
 
+// setupMTCBatching creates and initializes the batch manager if MTC batching is enabled.
+// Returns the batch manager or nil if not enabled.
+func setupMTCBatching(cfg *config.FulcioConfig) (*batching.BatchManager, error) {
+	if !viper.GetBool("mtc-batching-enabled") {
+		return nil, nil
+	}
+
+	rekorURL := viper.GetString("rekor-url")
+	if rekorURL == "" {
+		return nil, fmt.Errorf("rekor-url is required when mtc-batching-enabled is true")
+	}
+
+	subtreeSigners, err := batching.LoadSubtreeSigners(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load subtree signers: %w", err)
+	}
+
+	if len(subtreeSigners) == 0 {
+		return nil, fmt.Errorf("no enabled subtree signers found in configuration")
+	}
+
+	rekorClient, err := batching.NewRekorClient(rekorURL)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create Rekor client: %w", err)
+	}
+
+	processor, err := batching.NewDefaultBatchProcessor(rekorClient, subtreeSigners)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create batch processor: %w", err)
+	}
+
+	batchConfig := batching.NewConfig().
+		WithBatchInterval(viper.GetDuration("mtc-batch-interval")).
+		WithBatchSizeThreshold(viper.GetInt("mtc-batch-size-threshold")).
+		WithMaxQueueSize(viper.GetInt("mtc-max-queue-size"))
+
+	if err := batchConfig.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid batch config: %w", err)
+	}
+
+	batchManager, err := batching.NewBatchManager(batchConfig, processor)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create batch manager: %w", err)
+	}
+
+	batchManager.Start()
+
+	log.Logger.Infof("MTC batching enabled: interval=%v, threshold=%d, queue_size=%d, rekor_url=%s, signers=%d",
+		batchConfig.BatchInterval, batchConfig.BatchSizeThreshold, batchConfig.MaxQueueSize, rekorURL, len(subtreeSigners))
+
+	return batchManager, nil
+}
+
 func duplexHealthz(_ context.Context, mux *runtime.ServeMux, endpoint string, opts []grpc.DialOption) error {
 	cc, err := grpc.NewClient(endpoint, opts...)
 	if err != nil {
@@ -481,8 +541,11 @@ func StartDuplexServer(ctx context.Context, cfg *config.FulcioConfig, ctClient *
 		runtime.WithForwardResponseOption(setResponseCodeModifier),
 	)
 
-	// GRPC server
-	grpcCAServer := server.NewGRPCCAServer(ctClient, baseca, algorithmRegistry, ip)
+	batchManager, err := setupMTCBatching(cfg)
+	if err != nil {
+		return fmt.Errorf("failed to setup MTC batching: %w", err)
+	}
+	grpcCAServer := server.NewGRPCCAServerWithBatching(ctClient, baseca, algorithmRegistry, ip, batchManager)
 	protobuf.RegisterCAServer(d.Server, grpcCAServer)
 	if err := d.RegisterHandler(ctx, protobuf.RegisterCAHandlerFromEndpoint); err != nil {
 		return fmt.Errorf("registering grpc ca handler: %w", err)

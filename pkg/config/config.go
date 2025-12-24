@@ -80,6 +80,9 @@ type FulcioConfig struct {
 	// on the configuration file
 	CIIssuerMetadata map[string]IssuerMetadata `json:"CIIssuerMetadata,omitempty" yaml:"ci-issuer-metadata,omitempty"`
 
+	// MTCSubtreeSigners defines multiple signers for MTC subtree signatures.
+	MTCSubtreeSigners []SubtreeSignerConfig `json:"mtc_subtree_signers,omitempty" yaml:"mtc-subtree-signers,omitempty"`
+
 	// verifiers is a fixed mapping from our OIDCIssuers to their OIDC verifiers.
 	verifiers map[string][]*verifierWithConfig
 	// lru is an LRU cache of recently used verifiers for our meta issuers.
@@ -100,6 +103,33 @@ type IssuerMetadata struct {
 	// It's typically the same value as Build Signer URI
 	SubjectAlternativeNameTemplate string `json:"SubjectAlternativeNameTemplate,omitempty" yaml:"subject-alternative-name-template,omitempty"`
 }
+
+// SubtreeSignerConfig configures a single subtree signer for MTC batching.
+type SubtreeSignerConfig struct {
+	// KeySource specifies where the private key is stored: "file", "kms", "pkcs11"
+	KeySource string `json:"key_source" yaml:"key-source"`
+
+	// FileKeyPath is the path to a PEM-encoded private key file (for key_source="file")
+	FileKeyPath string `json:"file_key_path,omitempty" yaml:"file-key-path,omitempty"`
+
+	// FileKeyPassword is the optional password for encrypted key files (for key_source="file")
+	FileKeyPassword string `json:"file_key_password,omitempty" yaml:"file-key-password,omitempty"`
+
+	// KMSResourceID is a KMS URI identifying the key (for key_source="kms")
+	KMSResourceID string `json:"kms_resource_id,omitempty" yaml:"kms-resource-id,omitempty"`
+
+	// knrc - to implement
+	// // PKCS11Config configures HSM access (for key_source="pkcs11")
+	// PKCS11Config *PKCS11Config `json:"pkcs11,omitempty" yaml:"pkcs11,omitempty"`
+
+	// Enabled determines if this signer is active
+	Enabled bool `json:"enabled" yaml:"enabled"`
+}
+
+// PKCS11Config configures PKCS#11 HSM access for subtree signing.
+// knrc - to implement
+// type PKCS11Config struct {
+// }
 
 type OIDCIssuer struct {
 	// The expected issuer of an OIDC token
@@ -528,7 +558,11 @@ func validateConfig(conf *FulcioConfig) error {
 		}
 	}
 
-	return validateCIIssuerMetadata(conf)
+	if err := validateCIIssuerMetadata(conf); err != nil {
+		return err
+	}
+
+	return validateMTCSubtreeSigners(conf)
 }
 
 var DefaultConfig = &FulcioConfig{
@@ -591,6 +625,70 @@ func validateCIIssuerMetadata(fulcioConfig *FulcioConfig) error {
 			return err
 		}
 	}
+	return nil
+}
+
+// validateMTCSubtreeSigners validates the MTC subtree signer configuration.
+func validateMTCSubtreeSigners(fulcioConfig *FulcioConfig) error {
+	if len(fulcioConfig.MTCSubtreeSigners) == 0 {
+		return nil
+	}
+
+	enabledCount := 0
+
+	for i, signer := range fulcioConfig.MTCSubtreeSigners {
+		if !signer.Enabled {
+			continue
+		}
+
+		enabledCount++
+
+		switch signer.KeySource {
+		case "file":
+		case "kms":
+		default:
+			return fmt.Errorf("MTC subtree signer %d: invalid key_source %q, must be one of: file, kms", i, signer.KeySource)
+		}
+
+		configCount := 0
+		if signer.FileKeyPath != "" {
+			configCount++
+		}
+		if signer.KMSResourceID != "" {
+			configCount++
+		}
+		// knrc - implement support for PKCS11
+		// if signer.PKCS11Config != nil {
+		// 	configCount++
+		// }
+		if configCount > 1 {
+			return fmt.Errorf("MTC subtree signer %d: only one of file_key_path or kms_resource_id config can be specified", i)
+		}
+		if configCount == 0 {
+			return fmt.Errorf("MTC subtree signer %d: must specify one of file_key_path or kms_resource_id config", i)
+		}
+
+		switch signer.KeySource {
+		case "file":
+			if signer.FileKeyPath == "" {
+				return fmt.Errorf("MTC subtree signer %d: file_key_path is required for key_source=file", i)
+			}
+		case "kms":
+			if signer.KMSResourceID == "" {
+				return fmt.Errorf("MTC subtree signer %d: kms_resource_id is required for key_source=kms", i)
+			}
+			if !strings.Contains(signer.KMSResourceID, "://") {
+				return fmt.Errorf("MTC subtree signer %d: kms_resource_id must be a valid URI (e.g., gcpkms://...)", i)
+			}
+			// knrc - implement support for PKCS11
+			// case "pkcs11":
+		}
+	}
+
+	if enabledCount == 0 {
+		return errors.New("at least one MTC subtree signer must be enabled")
+	}
+
 	return nil
 }
 
