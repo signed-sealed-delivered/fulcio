@@ -53,6 +53,17 @@ type httpServer struct {
 
 func extractOIDCTokenFromAuthHeader(_ context.Context, req *http.Request) metadata.MD {
 	token := strings.Replace(req.Header.Get("Authorization"), "Bearer ", "", 1)
+
+	// Extract X-Fulcio-Mode header for MTC batching requests
+	// knrc - tidy this up at some point
+	fulcioMode := req.Header.Get("X-Fulcio-Mode")
+	if fulcioMode != "" {
+		return metadata.Pairs(
+			server.MetadataOIDCTokenKey, token,
+			"x-fulcio-mode", fulcioMode,
+		)
+	}
+
 	return metadata.Pairs(server.MetadataOIDCTokenKey, token)
 }
 

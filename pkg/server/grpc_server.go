@@ -30,6 +30,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"github.com/sigstore/fulcio/pkg/batching"
 	certauth "github.com/sigstore/fulcio/pkg/ca"
 	"github.com/sigstore/fulcio/pkg/challenges"
 	"github.com/sigstore/fulcio/pkg/config"
@@ -48,11 +49,16 @@ type GRPCCAServer interface {
 }
 
 func NewGRPCCAServer(ct *ctclient.LogClient, ca certauth.CertificateAuthority, algorithmRegistry *signature.AlgorithmRegistryConfig, ip identity.IssuerPool) GRPCCAServer {
+	return NewGRPCCAServerWithBatching(ct, ca, algorithmRegistry, ip, nil)
+}
+
+func NewGRPCCAServerWithBatching(ct *ctclient.LogClient, ca certauth.CertificateAuthority, algorithmRegistry *signature.AlgorithmRegistryConfig, ip identity.IssuerPool, batchManager *batching.BatchManager) GRPCCAServer {
 	return &grpcaCAServer{
 		ct:                ct,
 		ca:                ca,
 		algorithmRegistry: algorithmRegistry,
 		IssuerPool:        ip,
+		batchManager:      batchManager,
 	}
 }
 
@@ -66,6 +72,7 @@ type grpcaCAServer struct {
 	ca                certauth.CertificateAuthority
 	algorithmRegistry *signature.AlgorithmRegistryConfig
 	identity.IssuerPool
+	batchManager *batching.BatchManager
 }
 
 func (g *grpcaCAServer) CreateSigningCertificate(ctx context.Context, request *fulciogrpc.CreateSigningCertificateRequest) (*fulciogrpc.SigningCertificate, error) {
@@ -165,6 +172,22 @@ func (g *grpcaCAServer) CreateSigningCertificate(ctx context.Context, request *f
 	if !isPermitted {
 		err = fmt.Errorf("signing algorithm not permitted: %T, %s", publicKey, hashFunc)
 		return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, err.Error())
+	}
+
+	if g.batchManager != nil {
+		useMTC := false
+		if md, ok := metadata.FromIncomingContext(ctx); ok {
+			vals := md.Get("x-fulcio-mode")
+			if len(vals) > 0 && vals[0] == "mtc" {
+				useMTC = true
+				logger.Infof("Client requested MTC mode via X-Fulcio-Mode header")
+			}
+		}
+
+		if useMTC {
+			return g.createMTCCertificate(ctx, principal, publicKey)
+		}
+		logger.Debugf("BatchManager available but client did not request MTC, using traditional certificate")
 	}
 
 	var csc *certauth.CodeSigningCertificate
@@ -305,6 +328,67 @@ func (g *grpcaCAServer) GetConfiguration(ctx context.Context, _ *fulciogrpc.GetC
 	}, nil
 }
 
+func (g *grpcaCAServer) GetMTCPublicKeys(ctx context.Context, _ *fulciogrpc.GetMTCPublicKeysRequest) (*fulciogrpc.MTCPublicKeys, error) {
+	cfg := config.FromContext(ctx)
+	if cfg == nil {
+		err := errors.New("configuration not loaded")
+		return nil, handleFulcioGRPCError(ctx, codes.Internal, err, loadingFulcioConfigurationError)
+	}
+
+	signers, err := batching.LoadSubtreeSigners(cfg)
+	if err != nil {
+		return nil, handleFulcioGRPCError(ctx, codes.Internal, err, "failed to load MTC signers")
+	}
+
+	if len(signers) == 0 {
+		return &fulciogrpc.MTCPublicKeys{
+			PublicKeys: []*fulciogrpc.MTCPublicKey{},
+		}, nil
+	}
+
+	var publicKeys []*fulciogrpc.MTCPublicKey
+	for _, signer := range signers {
+		pubKey, err := signer.PublicKey()
+		if err != nil {
+			log.ContextLogger(ctx).Warnf("failed to get public key from signer: %v", err)
+			continue
+		}
+		if pubKey == nil {
+			continue
+		}
+
+		pubKeyPEM, err := cryptoutils.MarshalPublicKeyToPEM(pubKey)
+		if err != nil {
+			log.ContextLogger(ctx).Warnf("failed to marshal MTC public key to PEM: %v", err)
+			continue
+		}
+
+		keyHint, err := cryptoutils.ComputeKeyHint(pubKey)
+		if err != nil {
+			log.ContextLogger(ctx).Warnf("failed to compute key hint: %v", err)
+			continue
+		}
+
+		algDetails, err := signature.GetDefaultAlgorithmDetails(pubKey)
+		if err != nil {
+			log.ContextLogger(ctx).Warnf("failed to get algorithm details for public key: %v", err)
+			continue
+		}
+
+		algorithm := algDetails.GetSignatureAlgorithm().String()
+
+		publicKeys = append(publicKeys, &fulciogrpc.MTCPublicKey{
+			PublicKeyPem: string(pubKeyPEM),
+			Algorithm:    algorithm,
+			KeyHint:      keyHint,
+		})
+	}
+
+	return &fulciogrpc.MTCPublicKeys{
+		PublicKeys: publicKeys,
+	}, nil
+}
+
 func (g *grpcaCAServer) Check(_ context.Context, _ *health.HealthCheckRequest) (*health.HealthCheckResponse, error) {
 	return &health.HealthCheckResponse{Status: health.HealthCheckResponse_SERVING}, nil
 }
@@ -335,4 +419,54 @@ func getHashFuncForSignatureAlgorithm(signatureAlgorithm x509.SignatureAlgorithm
 		return crypto.Hash(0), nil
 	}
 	return crypto.Hash(0), fmt.Errorf("unrecognized signature algorithm: %s", signatureAlgorithm)
+}
+
+// createMTCCertificate handles MTC batching flow: submit request to batch queue,
+// block until batch completes, and return MTCCertificate.
+//
+// knrc: This simplifies the implementation at present, however we may also want to
+// consider returning an Accepted (202) response and have the client poll for results.
+func (g *grpcaCAServer) createMTCCertificate(ctx context.Context, principal identity.Principal, publicKey crypto.PublicKey) (*fulciogrpc.SigningCertificate, error) {
+	logger := log.ContextLogger(ctx)
+
+	responseChan := make(chan *batching.BatchResponse, 1)
+
+	batchReq := &batching.BatchRequest{
+		Principal:    principal,
+		PublicKey:    publicKey,
+		ResponseChan: responseChan,
+	}
+
+	if err := g.batchManager.Submit(batchReq); err != nil {
+		if errors.Is(err, batching.ErrQueueFull) {
+			return nil, handleFulcioGRPCError(ctx, codes.ResourceExhausted, err, "certificate request queue is full, please retry")
+		}
+		if errors.Is(err, batching.ErrManagerClosed) {
+			return nil, handleFulcioGRPCError(ctx, codes.Unavailable, err, "certificate service is shutting down")
+		}
+		return nil, handleFulcioGRPCError(ctx, codes.Internal, err, "failed to submit certificate request")
+	}
+
+	logger.Info("Certificate request submitted to batch queue, waiting for batch to complete...")
+
+	select {
+	case resp := <-responseChan:
+		if resp.Error != nil {
+			return nil, handleFulcioGRPCError(ctx, codes.Internal, resp.Error, "batch processing failed")
+		}
+
+		logger.Debugw("received MTC certificate from batch processor",
+			"has_certificate", resp.Certificate != nil,
+			"has_tbs_entry", resp.Certificate != nil && resp.Certificate.TbsCertificateLogEntry != nil,
+			"has_mtc_proof", resp.Certificate != nil && resp.Certificate.MtcProof != nil)
+
+		return &fulciogrpc.SigningCertificate{
+			Certificate: &fulciogrpc.SigningCertificate_MtcCertificate{
+				MtcCertificate: resp.Certificate,
+			},
+		}, nil
+
+	case <-ctx.Done():
+		return nil, handleFulcioGRPCError(ctx, codes.DeadlineExceeded, ctx.Err(), "request cancelled or timed out while waiting for batch")
+	}
 }

@@ -35,6 +35,7 @@ import (
 	grpc_recovery "github.com/grpc-ecosystem/go-grpc-middleware/recovery"
 	grpc_prometheus "github.com/grpc-ecosystem/go-grpc-prometheus"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/sigstore/fulcio/pkg/batching"
 	"github.com/sigstore/fulcio/pkg/ca"
 	"github.com/sigstore/fulcio/pkg/config"
 	gw "github.com/sigstore/fulcio/pkg/generated/protobuf"
@@ -59,6 +60,7 @@ type grpcServer struct {
 	grpcServerEndpoint string
 	caService          gw.CAServer
 	tlsCertWatcher     *fsnotify.Watcher
+	batchManager       *batching.BatchManager
 }
 
 func PassFulcioConfigThruContext(cfg *config.FulcioConfig) grpc.UnaryServerInterceptor {
@@ -188,14 +190,18 @@ func createGRPCServer(cfg *config.FulcioConfig, ctClient *ctclient.LogClient, ba
 
 	myServer := grpc.NewServer(serverOpts...)
 
-	grpcCAServer := server.NewGRPCCAServer(ctClient, baseca, algorithmRegistry, ip)
+	batchManager, err := setupMTCBatching(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("failed to setup MTC batching: %w", err)
+	}
+	grpcCAServer := server.NewGRPCCAServerWithBatching(ctClient, baseca, algorithmRegistry, ip, batchManager)
 
 	health.RegisterHealthServer(myServer, grpcCAServer)
 	// Register your gRPC service implementations.
 	gw.RegisterCAServer(myServer, grpcCAServer)
 
 	grpcServerEndpoint := fmt.Sprintf("%s:%s", viper.GetString("grpc-host"), viper.GetString("grpc-port"))
-	return &grpcServer{myServer, grpcServerEndpoint, grpcCAServer, tlsCertWatcher}, nil
+	return &grpcServer{myServer, grpcServerEndpoint, grpcCAServer, tlsCertWatcher, batchManager}, nil
 }
 
 func (g *grpcServer) setupPrometheus(reg *prometheus.Registry) {
@@ -222,6 +228,12 @@ func (g *grpcServer) startTCPListener(wg *sync.WaitGroup) {
 		<-sigint
 
 		// received an interrupt signal, shut down
+		if g.batchManager != nil {
+			log.Logger.Info("stopping batch manager")
+			if err := g.batchManager.Stop(); err != nil {
+				log.Logger.Errorf("error stopping batch manager: %v", err)
+			}
+		}
 		g.GracefulStop()
 		close(idleConnsClosed)
 		log.Logger.Info("stopped grpc server")
@@ -289,7 +301,7 @@ func createLegacyGRPCServer(cfg *config.FulcioConfig, unixDomainSocket string, v
 	// Register your gRPC service implementations.
 	gw_legacy.RegisterCAServer(myServer, legacyGRPCCAServer)
 
-	return &grpcServer{myServer, unixDomainSocket, v2Server, nil}, nil
+	return &grpcServer{myServer, unixDomainSocket, v2Server, nil, nil}, nil
 }
 
 func panicRecoveryHandler(ctx context.Context, p interface{}) error {

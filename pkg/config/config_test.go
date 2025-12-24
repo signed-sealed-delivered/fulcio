@@ -1070,3 +1070,190 @@ type mockKeySet struct {
 func (m *mockKeySet) VerifySignature(_ context.Context, _ string) (payload []byte, err error) {
 	return nil, nil
 }
+
+// TestValidateMTCSubtreeSigners tests the validation logic for MTC subtree signer configuration.
+func TestValidateMTCSubtreeSigners(t *testing.T) {
+	tests := []struct {
+		name      string
+		config    *FulcioConfig
+		wantError bool
+		errorMsg  string
+	}{
+		{
+			name: "no signers configured - valid",
+			config: &FulcioConfig{
+				MTCSubtreeSigners: []SubtreeSignerConfig{},
+			},
+			wantError: false,
+		},
+		{
+			name: "single file-based signer - valid",
+			config: &FulcioConfig{
+				MTCSubtreeSigners: []SubtreeSignerConfig{
+					{
+						KeySource:   "file",
+						FileKeyPath: "/path/to/key.pem",
+						Enabled:     true,
+					},
+				},
+			},
+			wantError: false,
+		},
+		{
+			name: "disabled signer - invalid",
+			config: &FulcioConfig{
+				MTCSubtreeSigners: []SubtreeSignerConfig{
+					{
+						KeySource:   "file",
+						FileKeyPath: "/path/to/key.pem",
+						Enabled:     false,
+					},
+				},
+			},
+			wantError: true,
+			errorMsg:  "at least one MTC subtree signer must be enabled",
+		},
+		{
+			name: "dual signers - valid",
+			config: &FulcioConfig{
+				MTCSubtreeSigners: []SubtreeSignerConfig{
+					{
+						KeySource:   "file",
+						FileKeyPath: "/path/to/key1.pem",
+						Enabled:     true,
+					},
+					{
+						KeySource:   "file",
+						FileKeyPath: "/path/to/key2.pem",
+						Enabled:     true,
+					},
+				},
+			},
+			wantError: false,
+		},
+		{
+			name: "invalid key source - invalid",
+			config: &FulcioConfig{
+				MTCSubtreeSigners: []SubtreeSignerConfig{
+					{
+						KeySource: "invalid_source",
+						Enabled:   true,
+					},
+				},
+			},
+			wantError: true,
+			errorMsg:  "invalid key_source",
+		},
+		{
+			name: "file source without path - invalid",
+			config: &FulcioConfig{
+				MTCSubtreeSigners: []SubtreeSignerConfig{
+					{
+						KeySource: "file",
+						Enabled:   true,
+					},
+				},
+			},
+			wantError: true,
+			errorMsg:  "must specify one of file_key_path or kms_resource_id config",
+		},
+		{
+			name: "kms source without resource_id - invalid",
+			config: &FulcioConfig{
+				MTCSubtreeSigners: []SubtreeSignerConfig{
+					{
+						KeySource: "kms",
+						Enabled:   true,
+					},
+				},
+			},
+			wantError: true,
+			errorMsg:  "must specify one of file_key_path or kms_resource_id config",
+		},
+		{
+			name: "kms source with invalid URI - invalid",
+			config: &FulcioConfig{
+				MTCSubtreeSigners: []SubtreeSignerConfig{
+					{
+						KeySource:     "kms",
+						KMSResourceID: "not-a-uri",
+						Enabled:       true,
+					},
+				},
+			},
+			wantError: true,
+			errorMsg:  "must be a valid URI",
+		},
+		{
+			name: "gcpkms URI - valid",
+			config: &FulcioConfig{
+				MTCSubtreeSigners: []SubtreeSignerConfig{
+					{
+						KeySource:     "kms",
+						KMSResourceID: "gcpkms://projects/my-project/locations/us/keyRings/ring/cryptoKeys/key",
+						Enabled:       true,
+					},
+				},
+			},
+			wantError: false,
+		},
+		{
+			name: "awskms URI - valid",
+			config: &FulcioConfig{
+				MTCSubtreeSigners: []SubtreeSignerConfig{
+					{
+						KeySource:     "kms",
+						KMSResourceID: "awskms:///arn:aws:kms:us-east-1:123456789012:key/12345678-1234-1234-1234-123456789012",
+						Enabled:       true,
+					},
+				},
+			},
+			wantError: false,
+		},
+		{
+			name: "azurekms URI - valid",
+			config: &FulcioConfig{
+				MTCSubtreeSigners: []SubtreeSignerConfig{
+					{
+						KeySource:     "kms",
+						KMSResourceID: "azurekms://vault.vault.azure.net/keys/key/version",
+						Enabled:       true,
+					},
+				},
+			},
+			wantError: false,
+		},
+		{
+			name: "multiple config methods specified - invalid",
+			config: &FulcioConfig{
+				MTCSubtreeSigners: []SubtreeSignerConfig{
+					{
+						KeySource:     "kms",
+						FileKeyPath:   "/path/to/key.pem",
+						KMSResourceID: "gcpkms://projects/test/locations/us/keyRings/test/cryptoKeys/test",
+						Enabled:       true,
+					},
+				},
+			},
+			wantError: true,
+			errorMsg:  "only one of file_key_path or kms_resource_id config can be specified",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateMTCSubtreeSigners(tt.config)
+			if tt.wantError {
+				if err == nil {
+					t.Errorf("expected error containing %q, got nil", tt.errorMsg)
+				} else if !strings.Contains(err.Error(), tt.errorMsg) {
+					t.Errorf("expected error containing %q, got %q", tt.errorMsg, err.Error())
+				}
+			} else {
+				if err != nil {
+					t.Errorf("unexpected error: %v", err)
+				}
+			}
+		})
+	}
+}

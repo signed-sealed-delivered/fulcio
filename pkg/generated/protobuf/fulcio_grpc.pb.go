@@ -37,6 +37,7 @@ const (
 	CA_CreateSigningCertificate_FullMethodName = "/dev.sigstore.fulcio.v2.CA/CreateSigningCertificate"
 	CA_GetTrustBundle_FullMethodName           = "/dev.sigstore.fulcio.v2.CA/GetTrustBundle"
 	CA_GetConfiguration_FullMethodName         = "/dev.sigstore.fulcio.v2.CA/GetConfiguration"
+	CA_GetMTCPublicKeys_FullMethodName         = "/dev.sigstore.fulcio.v2.CA/GetMTCPublicKeys"
 )
 
 // CAClient is the client API for CA service.
@@ -52,6 +53,10 @@ type CAClient interface {
 	// *
 	// Returns the configuration of supported OIDC issuers, including the required challenge for each issuer.
 	GetConfiguration(ctx context.Context, in *GetConfigurationRequest, opts ...grpc.CallOption) (*Configuration, error)
+	// *
+	// Returns the MTC (Merkle Tree Certificate) signing public keys for this Fulcio instance.
+	// These keys are used to sign MTC subtree roots and are required for verifying MTC certificates.
+	GetMTCPublicKeys(ctx context.Context, in *GetMTCPublicKeysRequest, opts ...grpc.CallOption) (*MTCPublicKeys, error)
 }
 
 type cAClient struct {
@@ -92,6 +97,16 @@ func (c *cAClient) GetConfiguration(ctx context.Context, in *GetConfigurationReq
 	return out, nil
 }
 
+func (c *cAClient) GetMTCPublicKeys(ctx context.Context, in *GetMTCPublicKeysRequest, opts ...grpc.CallOption) (*MTCPublicKeys, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MTCPublicKeys)
+	err := c.cc.Invoke(ctx, CA_GetMTCPublicKeys_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // CAServer is the server API for CA service.
 // All implementations must embed UnimplementedCAServer
 // for forward compatibility.
@@ -105,6 +120,10 @@ type CAServer interface {
 	// *
 	// Returns the configuration of supported OIDC issuers, including the required challenge for each issuer.
 	GetConfiguration(context.Context, *GetConfigurationRequest) (*Configuration, error)
+	// *
+	// Returns the MTC (Merkle Tree Certificate) signing public keys for this Fulcio instance.
+	// These keys are used to sign MTC subtree roots and are required for verifying MTC certificates.
+	GetMTCPublicKeys(context.Context, *GetMTCPublicKeysRequest) (*MTCPublicKeys, error)
 	mustEmbedUnimplementedCAServer()
 }
 
@@ -123,6 +142,9 @@ func (UnimplementedCAServer) GetTrustBundle(context.Context, *GetTrustBundleRequ
 }
 func (UnimplementedCAServer) GetConfiguration(context.Context, *GetConfigurationRequest) (*Configuration, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetConfiguration not implemented")
+}
+func (UnimplementedCAServer) GetMTCPublicKeys(context.Context, *GetMTCPublicKeysRequest) (*MTCPublicKeys, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetMTCPublicKeys not implemented")
 }
 func (UnimplementedCAServer) mustEmbedUnimplementedCAServer() {}
 func (UnimplementedCAServer) testEmbeddedByValue()            {}
@@ -199,6 +221,24 @@ func _CA_GetConfiguration_Handler(srv interface{}, ctx context.Context, dec func
 	return interceptor(ctx, in, info, handler)
 }
 
+func _CA_GetMTCPublicKeys_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetMTCPublicKeysRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CAServer).GetMTCPublicKeys(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CA_GetMTCPublicKeys_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CAServer).GetMTCPublicKeys(ctx, req.(*GetMTCPublicKeysRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // CA_ServiceDesc is the grpc.ServiceDesc for CA service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -217,6 +257,10 @@ var CA_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetConfiguration",
 			Handler:    _CA_GetConfiguration_Handler,
+		},
+		{
+			MethodName: "GetMTCPublicKeys",
+			Handler:    _CA_GetMTCPublicKeys_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

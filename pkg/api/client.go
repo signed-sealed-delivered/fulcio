@@ -27,12 +27,20 @@ import (
 	"net/url"
 	"path"
 	"time"
+
+	certificatev1 "github.com/sigstore/protobuf-specs/gen/pb-go/certificate/v1"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 type CertificateResponse struct {
 	CertPEM  []byte
 	ChainPEM []byte
 	SCT      []byte
+}
+
+// MTCCertificateResponse represents an MTC (Merkle Tree Certificate) response from Fulcio.
+type MTCCertificateResponse struct {
+	MTCCertificate *certificatev1.MTCCertificate
 }
 
 type RootResponse struct {
@@ -57,8 +65,9 @@ type CertificateRequest struct {
 }
 
 const (
-	signingCertPath = "/api/v1/signingCert"
-	rootCertPath    = "/api/v1/rootCert"
+	signingCertPath   = "/api/v1/signingCert"
+	signingCertPathV2 = "/api/v2/signingCert"
+	rootCertPath      = "/api/v1/rootCert"
 )
 
 // SigstorePublicServerURL is the URL of Sigstore's public Fulcio service.
@@ -69,6 +78,9 @@ type LegacyClient interface {
 	// SigningCert sends the provided CertificateRequest to the /api/v1/signingCert
 	// endpoint of a Fulcio API, authenticated with the provided bearer token.
 	SigningCert(cr CertificateRequest, token string) (*CertificateResponse, error)
+	// SigningCertWithOptions sends a certificate request with optional MTC mode.
+	// Returns either *CertificateResponse or *MTCCertificateResponse based on mode.
+	SigningCertWithOptions(cr CertificateRequest, token string, useMTC bool) (interface{}, error)
 	// RootCert sends a request to get the current CA used by Fulcio.
 	RootCert() (*RootResponse, error)
 }
@@ -96,12 +108,8 @@ type client struct {
 
 var _ LegacyClient = (*client)(nil)
 
-// SigningCert implements Client
-func (c *client) SigningCert(cr CertificateRequest, token string) (*CertificateResponse, error) {
-	// Construct the API endpoint for this handler
-	endpoint := *c.baseURL
-	endpoint.Path = path.Join(endpoint.Path, signingCertPath)
-
+// buildCertificateRequest creates an HTTP request for a certificate
+func (c *client) buildCertificateRequest(endpoint url.URL, cr CertificateRequest, token string, useMTC bool) (*http.Request, error) {
 	b, err := json.Marshal(cr)
 	if err != nil {
 		return nil, fmt.Errorf("marshal: %w", err)
@@ -111,28 +119,43 @@ func (c *client) SigningCert(cr CertificateRequest, token string) (*CertificateR
 	if err != nil {
 		return nil, fmt.Errorf("request: %w", err)
 	}
+
 	// Set the authorization header to our OIDC bearer token.
 	req.Header.Set("Authorization", "Bearer "+token)
 	// Set the content-type to reflect we're sending JSON.
 	req.Header.Set("Content-Type", "application/json")
 
+	if useMTC {
+		req.Header.Set("X-Fulcio-Mode", "mtc")
+	}
+
+	return req, nil
+}
+
+// executeRequest executes an HTTP request and returns the response and body
+func (c *client) executeRequest(req *http.Request) (*http.Response, []byte, error) {
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("client: %w", err)
+		return nil, nil, fmt.Errorf("client: %w", err)
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("%s read: %w", endpoint.String(), err)
+		return nil, nil, fmt.Errorf("%s read: %w", req.URL.String(), err)
 	}
 
 	// The API should return a 201 Created on success.  If we see anything else,
 	// then turn the response body into an error.
 	if resp.StatusCode != http.StatusCreated {
-		return nil, fmt.Errorf("%s %s returned %s: %q", http.MethodPost, endpoint.String(), resp.Status, body)
+		return nil, nil, fmt.Errorf("%s %s returned %s: %q", req.Method, req.URL.String(), resp.Status, body)
 	}
 
+	return resp, body, nil
+}
+
+// parseTraditionalCertificate parses a traditional X.509 certificate response
+func parseTraditionalCertificate(resp *http.Response, body []byte) (*CertificateResponse, error) {
 	// Extract the SCT from the response header.
 	sct, err := base64.StdEncoding.DecodeString(resp.Header.Get("SCT"))
 	if err != nil {
@@ -150,6 +173,58 @@ func (c *client) SigningCert(cr CertificateRequest, token string) (*CertificateR
 		ChainPEM: chainPem,
 		SCT:      sct,
 	}, nil
+}
+
+// parseMTCCertificate parses an MTC certificate response
+func parseMTCCertificate(body []byte) (*MTCCertificateResponse, error) {
+	var mtcCert certificatev1.MTCCertificate
+	if err := protojson.Unmarshal(body, &mtcCert); err != nil {
+		return nil, fmt.Errorf("unmarshal MTC certificate: %w", err)
+	}
+
+	return &MTCCertificateResponse{
+		MTCCertificate: &mtcCert,
+	}, nil
+}
+
+// SigningCert implements Client
+func (c *client) SigningCert(cr CertificateRequest, token string) (*CertificateResponse, error) {
+	response, err := c.SigningCertWithOptions(cr, token, false)
+	if err != nil {
+		return nil, err
+	}
+	if certResponse, ok := response.(*CertificateResponse); ok {
+		return certResponse, nil
+	}
+	return nil, fmt.Errorf("unexpected certificate response type %T", response)
+}
+
+// SigningCertWithOptions implements LegacyClient
+func (c *client) SigningCertWithOptions(cr CertificateRequest, token string, useMTC bool) (any, error) {
+	var endpoint url.URL
+	if useMTC {
+		endpoint = *c.baseURL
+		endpoint.Path = path.Join(endpoint.Path, signingCertPathV2)
+	} else {
+		endpoint = *c.baseURL
+		endpoint.Path = path.Join(endpoint.Path, signingCertPath)
+	}
+
+	req, err := c.buildCertificateRequest(endpoint, cr, token, useMTC)
+	if err != nil {
+		return nil, err
+	}
+
+	resp, body, err := c.executeRequest(req)
+	if err != nil {
+		return nil, err
+	}
+
+	if useMTC {
+		return parseMTCCertificate(body)
+	}
+
+	return parseTraditionalCertificate(resp, body)
 }
 
 func (c *client) RootCert() (*RootResponse, error) {

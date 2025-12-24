@@ -21,7 +21,6 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/pem"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -130,18 +129,18 @@ func runCreateCACmd(cmd *cobra.Command, args []string) { //nolint: revive
 		log.Logger.Fatal(err)
 	}
 
-	pemBytes := pem.EncodeToMemory(&pem.Block{
-		Type:  "CERTIFICATE",
-		Bytes: caBytes,
-	})
-
-	log.Logger.Info("Root CA:")
-	fmt.Println(string(pemBytes))
-
 	certParse, err := x509.ParseCertificate(caBytes)
 	if err != nil {
 		log.Logger.Fatal(err)
 	}
+
+	pemBytes, err := cryptoutils.MarshalCertificateToPEM(certParse)
+	if err != nil {
+		log.Logger.Fatal(err)
+	}
+
+	log.Logger.Info("Root CA:")
+	fmt.Println(string(pemBytes))
 
 	// Import the root CA into the HSM
 	// TODO: We could make the TAG customizable
@@ -163,10 +162,12 @@ func runCreateCACmd(cmd *cobra.Command, args []string) { //nolint: revive
 		if err != nil {
 			log.Logger.Fatal(err)
 		}
-		if err := pem.Encode(certOut, &pem.Block{ //nolint
-			Type:  "CERTIFICATE",
-			Bytes: caBytes},
-		); err != nil {
+		pemData, err := cryptoutils.MarshalCertificateToPEM(certParse)
+		if err != nil {
+			certOut.Close()
+			log.Logger.Fatal(err)
+		}
+		if _, err := certOut.Write(pemData); err != nil {
 			certOut.Close()
 			log.Logger.Fatal(err)
 		}

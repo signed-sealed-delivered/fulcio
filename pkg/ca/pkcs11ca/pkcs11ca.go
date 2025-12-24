@@ -19,7 +19,6 @@ package pkcs11ca
 
 import (
 	"crypto/x509"
-	"encoding/pem"
 	"errors"
 	"os"
 	"path/filepath"
@@ -27,6 +26,7 @@ import (
 	"github.com/ThalesIgnite/crypto11"
 	"github.com/sigstore/fulcio/pkg/ca"
 	"github.com/sigstore/fulcio/pkg/ca/baseca"
+	"github.com/sigstore/sigstore/pkg/cryptoutils"
 )
 
 type Params struct {
@@ -62,14 +62,14 @@ func NewPKCS11CA(params Params) (*PKCS11CA, error) {
 		if err != nil {
 			return nil, err
 		}
-		block, _ := pem.Decode(pubPEMData)
-		if block == nil || block.Type != "CERTIFICATE" {
-			return nil, errors.New("failed to decode PEM block containing certificate")
-		}
-		cert, err = x509.ParseCertificate(block.Bytes)
+		certs, err := cryptoutils.UnmarshalCertificatesFromPEM(pubPEMData)
 		if err != nil {
 			return nil, err
 		}
+		if len(certs) == 0 {
+			return nil, errors.New("no certificates found in PEM data")
+		}
+		cert = certs[0]
 	}
 
 	// get the private key object from HSM
