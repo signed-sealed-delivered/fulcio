@@ -194,7 +194,15 @@ func createGRPCServer(cfg *config.FulcioConfig, ctClient *ctclient.LogClient, ba
 	if err != nil {
 		return nil, fmt.Errorf("failed to setup MTC batching: %w", err)
 	}
-	grpcCAServer := server.NewGRPCCAServerWithBatching(ctClient, baseca, algorithmRegistry, ip, batchManager)
+
+	// Check if baseca implements HybridCA interface for hybrid certificate support
+	var grpcCAServer server.GRPCCAServer
+	if hybridCA, ok := baseca.(ca.HybridCA); ok {
+		log.Logger.Info("Using hybrid CA server with alternative signing key")
+		grpcCAServer = server.NewGRPCCAServerWithHybridAndBatching(ctClient, hybridCA, algorithmRegistry, ip, batchManager)
+	} else {
+		grpcCAServer = server.NewGRPCCAServerWithBatching(ctClient, baseca, algorithmRegistry, ip, batchManager)
+	}
 
 	health.RegisterHealthServer(myServer, grpcCAServer)
 	// Register your gRPC service implementations.

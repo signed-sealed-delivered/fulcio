@@ -25,7 +25,6 @@ import (
 
 	"github.com/sigstore/fulcio/pkg/ca"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
-	"go.step.sm/crypto/pemutil"
 )
 
 func loadKeyPair(certPath, keyPath, keyPass string) (*ca.SignerCertsMutex, error) {
@@ -45,7 +44,13 @@ func loadKeyPair(certPath, keyPath, keyPass string) (*ca.SignerCertsMutex, error
 	}
 
 	{
-		opaqueKey, err := pemutil.Read(keyPath, pemutil.WithPassword([]byte(keyPass)))
+		keyData, err := os.ReadFile(filepath.Clean(keyPath))
+		if err != nil {
+			return nil, err
+		}
+
+		// Use cryptoutils which supports both classical and alternative keys via KeyMarshaller
+		opaqueKey, err := cryptoutils.UnmarshalPEMToPrivateKey(keyData, cryptoutils.StaticPasswordFunc([]byte(keyPass)))
 		if err != nil {
 			return nil, err
 		}
@@ -62,4 +67,26 @@ func loadKeyPair(certPath, keyPath, keyPass string) (*ca.SignerCertsMutex, error
 	}
 
 	return &ca.SignerCertsMutex{Certs: certs, Signer: key}, nil
+}
+
+// loadKey loads a private key from a PEM file.
+// It supports both classical and alternative keys via cryptoutils.KeyMarshaller.
+func loadKey(keyPath, keyPass string) (crypto.Signer, error) {
+	keyData, err := os.ReadFile(filepath.Clean(keyPath))
+	if err != nil {
+		return nil, err
+	}
+
+	// Use cryptoutils which supports both classical and alternative keys via KeyMarshaller
+	opaqueKey, err := cryptoutils.UnmarshalPEMToPrivateKey(keyData, cryptoutils.StaticPasswordFunc([]byte(keyPass)))
+	if err != nil {
+		return nil, err
+	}
+
+	key, ok := opaqueKey.(crypto.Signer)
+	if !ok {
+		return nil, errors.New(`fileca: loaded private key can't be used to sign`)
+	}
+
+	return key, nil
 }

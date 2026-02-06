@@ -56,3 +56,74 @@ func (s *SignerCertsMutex) GetSignerWithChain() ([]*x509.Certificate, crypto.Sig
 
 	return s.Certs, s.Signer
 }
+
+// HybridSignerWithChain extends SignerWithChain with alternative signing capability.
+type HybridSignerWithChain interface {
+	SignerWithChain
+
+	// GetAltSignerWithChain returns the alternative public key (for embedding in certs)
+	// and the alternative signer (for creating alternative signatures).
+	GetAltSignerWithChain() (crypto.PublicKey, crypto.Signer, error)
+
+	// GetAltAlgorithm returns the alternative algorithm name (e.g., "ML-DSA-65", "ML-DSA-87").
+	GetAltAlgorithm() string
+}
+
+// HybridSignerCerts holds both classical and alternative certificate chains and signers.
+type HybridSignerCerts struct {
+	// Classical signer and certificate chain
+	Signer crypto.Signer
+	Certs  []*x509.Certificate
+
+	// Alternative signer and public key
+	AltSigner    crypto.Signer
+	AltPublicKey crypto.PublicKey
+	AltAlgorithm string
+}
+
+func (s *HybridSignerCerts) GetSignerWithChain() ([]*x509.Certificate, crypto.Signer) {
+	return s.Certs, s.Signer
+}
+
+func (s *HybridSignerCerts) GetAltSignerWithChain() (crypto.PublicKey, crypto.Signer, error) {
+	return s.AltPublicKey, s.AltSigner, nil
+}
+
+func (s *HybridSignerCerts) GetAltAlgorithm() string {
+	return s.AltAlgorithm
+}
+
+// HybridSignerCertsMutex is a thread-safe version of HybridSignerCerts.
+type HybridSignerCertsMutex struct {
+	sync.RWMutex
+
+	// Classical signer and certificate chain
+	Signer crypto.Signer
+	Certs  []*x509.Certificate
+
+	// Alternative signer and public key
+	AltSigner    crypto.Signer
+	AltPublicKey crypto.PublicKey
+	AltAlgorithm string
+}
+
+func (s *HybridSignerCertsMutex) GetSignerWithChain() ([]*x509.Certificate, crypto.Signer) {
+	s.RLock()
+	defer s.RUnlock()
+
+	return s.Certs, s.Signer
+}
+
+func (s *HybridSignerCertsMutex) GetAltSignerWithChain() (crypto.PublicKey, crypto.Signer, error) {
+	s.RLock()
+	defer s.RUnlock()
+
+	return s.AltPublicKey, s.AltSigner, nil
+}
+
+func (s *HybridSignerCertsMutex) GetAltAlgorithm() string {
+	s.RLock()
+	defer s.RUnlock()
+
+	return s.AltAlgorithm
+}

@@ -73,6 +73,19 @@ const (
 // SigstorePublicServerURL is the URL of Sigstore's public Fulcio service.
 const SigstorePublicServerURL = "https://fulcio.sigstore.dev"
 
+// CertificateMode specifies the type of certificate to request from Fulcio.
+type CertificateMode string
+
+const (
+	// CertificateModeTraditional requests a traditional X.509 certificate.
+	CertificateModeTraditional CertificateMode = ""
+	// CertificateModeMTC requests an MTC (Merkle Tree Certificate).
+	CertificateModeMTC CertificateMode = "mtc"
+	// CertificateModeHybrid requests an ITU-T X.509 (2019) hybrid certificate
+	// with both classical and alternative signatures.
+	CertificateModeHybrid CertificateMode = "hybrid"
+)
+
 // LegacyClient is the interface for accessing the Fulcio API.
 type LegacyClient interface {
 	// SigningCert sends the provided CertificateRequest to the /api/v1/signingCert
@@ -80,7 +93,11 @@ type LegacyClient interface {
 	SigningCert(cr CertificateRequest, token string) (*CertificateResponse, error)
 	// SigningCertWithOptions sends a certificate request with optional MTC mode.
 	// Returns either *CertificateResponse or *MTCCertificateResponse based on mode.
+	// KEV - I assume this is no longer needed
 	SigningCertWithOptions(cr CertificateRequest, token string, useMTC bool) (interface{}, error)
+	// SigningCertWithMode sends a certificate request with the specified mode.
+	// Returns *CertificateResponse for traditional/hybrid, *MTCCertificateResponse for MTC.
+	SigningCertWithMode(cr CertificateRequest, token string, mode CertificateMode) (interface{}, error)
 	// RootCert sends a request to get the current CA used by Fulcio.
 	RootCert() (*RootResponse, error)
 }
@@ -109,7 +126,7 @@ type client struct {
 var _ LegacyClient = (*client)(nil)
 
 // buildCertificateRequest creates an HTTP request for a certificate
-func (c *client) buildCertificateRequest(endpoint url.URL, cr CertificateRequest, token string, useMTC bool) (*http.Request, error) {
+func (c *client) buildCertificateRequest(endpoint url.URL, cr CertificateRequest, token string, mode CertificateMode) (*http.Request, error) {
 	b, err := json.Marshal(cr)
 	if err != nil {
 		return nil, fmt.Errorf("marshal: %w", err)
@@ -125,8 +142,8 @@ func (c *client) buildCertificateRequest(endpoint url.URL, cr CertificateRequest
 	// Set the content-type to reflect we're sending JSON.
 	req.Header.Set("Content-Type", "application/json")
 
-	if useMTC {
-		req.Header.Set("X-Fulcio-Mode", "mtc")
+	if mode != CertificateModeTraditional {
+		req.Header.Set("X-Fulcio-Mode", string(mode))
 	}
 
 	return req, nil
@@ -189,7 +206,7 @@ func parseMTCCertificate(body []byte) (*MTCCertificateResponse, error) {
 
 // SigningCert implements Client
 func (c *client) SigningCert(cr CertificateRequest, token string) (*CertificateResponse, error) {
-	response, err := c.SigningCertWithOptions(cr, token, false)
+	response, err := c.SigningCertWithMode(cr, token, CertificateModeTraditional)
 	if err != nil {
 		return nil, err
 	}
@@ -199,18 +216,28 @@ func (c *client) SigningCert(cr CertificateRequest, token string) (*CertificateR
 	return nil, fmt.Errorf("unexpected certificate response type %T", response)
 }
 
-// SigningCertWithOptions implements LegacyClient
+// SigningCertWithOptions implements LegacyClient (deprecated, use SigningCertWithMode)
 func (c *client) SigningCertWithOptions(cr CertificateRequest, token string, useMTC bool) (any, error) {
-	var endpoint url.URL
+	mode := CertificateModeTraditional
 	if useMTC {
+		mode = CertificateModeMTC
+	}
+	return c.SigningCertWithMode(cr, token, mode)
+}
+
+// SigningCertWithMode implements LegacyClient
+func (c *client) SigningCertWithMode(cr CertificateRequest, token string, mode CertificateMode) (any, error) {
+	var endpoint url.URL
+	if mode == CertificateModeMTC {
 		endpoint = *c.baseURL
 		endpoint.Path = path.Join(endpoint.Path, signingCertPathV2)
 	} else {
+		// Traditional and Hybrid both use v1 endpoint
 		endpoint = *c.baseURL
 		endpoint.Path = path.Join(endpoint.Path, signingCertPath)
 	}
 
-	req, err := c.buildCertificateRequest(endpoint, cr, token, useMTC)
+	req, err := c.buildCertificateRequest(endpoint, cr, token, mode)
 	if err != nil {
 		return nil, err
 	}
@@ -220,10 +247,11 @@ func (c *client) SigningCertWithOptions(cr CertificateRequest, token string, use
 		return nil, err
 	}
 
-	if useMTC {
+	if mode == CertificateModeMTC {
 		return parseMTCCertificate(body)
 	}
 
+	// Traditional and Hybrid both return X.509 certificates
 	return parseTraditionalCertificate(resp, body)
 }
 

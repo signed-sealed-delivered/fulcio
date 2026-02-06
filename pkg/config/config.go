@@ -34,6 +34,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/sigstore/fulcio/pkg/certificate"
+	"github.com/sigstore/sigstore/pkg/signature"
 	fulciogrpc "github.com/sigstore/fulcio/pkg/generated/protobuf"
 	"github.com/sigstore/fulcio/pkg/log"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
@@ -83,6 +84,10 @@ type FulcioConfig struct {
 	// MTCSubtreeSigners defines multiple signers for MTC subtree signatures.
 	MTCSubtreeSigners []SubtreeSignerConfig `json:"mtc_subtree_signers,omitempty" yaml:"mtc-subtree-signers,omitempty"`
 
+	// HybridMode configures ITU-T X.509 (2019) hybrid certificates with both
+	// classical (ECDSA) and alternative (ML-DSA) signatures.
+	HybridMode *HybridModeConfig `json:"hybrid_mode,omitempty" yaml:"hybrid-mode,omitempty"`
+
 	// verifiers is a fixed mapping from our OIDCIssuers to their OIDC verifiers.
 	verifiers map[string][]*verifierWithConfig
 	// lru is an LRU cache of recently used verifiers for our meta issuers.
@@ -130,6 +135,32 @@ type SubtreeSignerConfig struct {
 // knrc - to implement
 // type PKCS11Config struct {
 // }
+
+// HybridModeConfig configures ITU-T X.509 (2019) hybrid certificates.
+type HybridModeConfig struct {
+	// Enabled determines if hybrid certificate issuance is available.
+	Enabled bool `json:"enabled" yaml:"enabled"`
+
+	// DefaultEnabled determines if hybrid certificates are issued by default
+	// when no specific mode is requested (and not MTC mode).
+	DefaultEnabled bool `json:"default_enabled,omitempty" yaml:"default-enabled,omitempty"`
+
+	// AltKeySource specifies where the alternative private key is stored: "file" or "kms".
+	AltKeySource string `json:"alt_key_source" yaml:"alt-key-source"`
+
+	// AltKeyPath is the path to a PEM-encoded alternative private key file (for alt_key_source="file").
+	AltKeyPath string `json:"alt_key_path,omitempty" yaml:"alt-key-path,omitempty"`
+
+	// AltKeyPassword is the optional password for encrypted alternative key files.
+	AltKeyPassword string `json:"alt_key_password,omitempty" yaml:"alt-key-password,omitempty"`
+
+	// AltKMSResourceID is a KMS URI identifying the alternative key (for alt_key_source="kms").
+	AltKMSResourceID string `json:"alt_kms_resource_id,omitempty" yaml:"alt-kms-resource-id,omitempty"`
+
+	// AltAlgorithm specifies the alternative algorithm using the registry flag format
+	// (e.g., "ml-dsa-65", "ml-dsa-87").
+	AltAlgorithm string `json:"alt_algorithm" yaml:"alt-algorithm"`
+}
 
 type OIDCIssuer struct {
 	// The expected issuer of an OIDC token
@@ -562,7 +593,11 @@ func validateConfig(conf *FulcioConfig) error {
 		return err
 	}
 
-	return validateMTCSubtreeSigners(conf)
+	if err := validateMTCSubtreeSigners(conf); err != nil {
+		return err
+	}
+
+	return validateHybridMode(conf)
 }
 
 var DefaultConfig = &FulcioConfig{
@@ -687,6 +722,43 @@ func validateMTCSubtreeSigners(fulcioConfig *FulcioConfig) error {
 
 	if enabledCount == 0 {
 		return errors.New("at least one MTC subtree signer must be enabled")
+	}
+
+	return nil
+}
+
+// validateHybridMode validates the hybrid certificate mode configuration.
+func validateHybridMode(fulcioConfig *FulcioConfig) error {
+	if fulcioConfig.HybridMode == nil || !fulcioConfig.HybridMode.Enabled {
+		return nil
+	}
+
+	hybrid := fulcioConfig.HybridMode
+
+	// Validate key source
+	switch hybrid.AltKeySource {
+	case "file":
+		if hybrid.AltKeyPath == "" {
+			return errors.New("hybrid mode: alt_key_path is required for alt_key_source=file")
+		}
+	case "kms":
+		if hybrid.AltKMSResourceID == "" {
+			return errors.New("hybrid mode: alt_kms_resource_id is required for alt_key_source=kms")
+		}
+		if !strings.Contains(hybrid.AltKMSResourceID, "://") {
+			return errors.New("hybrid mode: alt_kms_resource_id must be a valid URI (e.g., gcpkms://...)")
+		}
+	case "":
+		return errors.New("hybrid mode: alt_key_source is required when hybrid mode is enabled")
+	default:
+		return fmt.Errorf("hybrid mode: invalid alt_key_source %q, must be one of: file, kms", hybrid.AltKeySource)
+	}
+
+	if hybrid.AltAlgorithm == "" {
+		return errors.New("hybrid mode: alt_algorithm is required")
+	}
+	if _, err := signature.ParseSignatureAlgorithmFlag(hybrid.AltAlgorithm); err != nil {
+		return fmt.Errorf("hybrid mode: invalid alt_algorithm %q: %w", hybrid.AltAlgorithm, err)
 	}
 
 	return nil

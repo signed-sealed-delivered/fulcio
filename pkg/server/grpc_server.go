@@ -62,6 +62,30 @@ func NewGRPCCAServerWithBatching(ct *ctclient.LogClient, ca certauth.Certificate
 	}
 }
 
+// NewGRPCCAServerWithHybrid creates a new gRPC server with hybrid certificate support.
+// The hybridCA parameter provides the alternative signing capability for hybrid certificates.
+func NewGRPCCAServerWithHybrid(ct *ctclient.LogClient, hybridCA certauth.HybridCA, algorithmRegistry *signature.AlgorithmRegistryConfig, ip identity.IssuerPool) GRPCCAServer {
+	return &grpcaCAServer{
+		ct:                ct,
+		ca:                hybridCA,
+		algorithmRegistry: algorithmRegistry,
+		IssuerPool:        ip,
+		hybridCA:          hybridCA,
+	}
+}
+
+// NewGRPCCAServerWithHybridAndBatching creates a new gRPC server with both hybrid and batching support.
+func NewGRPCCAServerWithHybridAndBatching(ct *ctclient.LogClient, hybridCA certauth.HybridCA, algorithmRegistry *signature.AlgorithmRegistryConfig, ip identity.IssuerPool, batchManager *batching.BatchManager) GRPCCAServer {
+	return &grpcaCAServer{
+		ct:                ct,
+		ca:                hybridCA,
+		algorithmRegistry: algorithmRegistry,
+		IssuerPool:        ip,
+		batchManager:      batchManager,
+		hybridCA:          hybridCA,
+	}
+}
+
 const (
 	MetadataOIDCTokenKey = "oidcidentitytoken"
 )
@@ -73,6 +97,7 @@ type grpcaCAServer struct {
 	algorithmRegistry *signature.AlgorithmRegistryConfig
 	identity.IssuerPool
 	batchManager *batching.BatchManager
+	hybridCA     certauth.HybridCA
 }
 
 func (g *grpcaCAServer) CreateSigningCertificate(ctx context.Context, request *fulciogrpc.CreateSigningCertificateRequest) (*fulciogrpc.SigningCertificate, error) {
@@ -174,20 +199,33 @@ func (g *grpcaCAServer) CreateSigningCertificate(ctx context.Context, request *f
 		return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, err.Error())
 	}
 
-	if g.batchManager != nil {
-		useMTC := false
-		if md, ok := metadata.FromIncomingContext(ctx); ok {
-			vals := md.Get("x-fulcio-mode")
-			if len(vals) > 0 && vals[0] == "mtc" {
-				useMTC = true
-				logger.Infof("Client requested MTC mode via X-Fulcio-Mode header")
-			}
+	// Check for mode header (mtc or hybrid)
+	var requestedMode string
+	if md, ok := metadata.FromIncomingContext(ctx); ok {
+		vals := md.Get("x-fulcio-mode")
+		if len(vals) > 0 {
+			requestedMode = vals[0]
 		}
+	}
 
-		if useMTC {
-			return g.createMTCCertificate(ctx, principal, publicKey)
-		}
+	// Handle MTC mode
+	if requestedMode == "mtc" && g.batchManager != nil {
+		logger.Infof("Client requested MTC mode via X-Fulcio-Mode header")
+		return g.createMTCCertificate(ctx, principal, publicKey)
+	}
+
+	// Handle hybrid mode
+	if requestedMode == "hybrid" && g.hybridCA != nil {
+		logger.Infof("Client requested hybrid mode via X-Fulcio-Mode header")
+		return g.createHybridCertificate(ctx, principal, publicKey)
+	}
+
+	// Log debug info about available modes
+	if g.batchManager != nil && requestedMode != "mtc" {
 		logger.Debugf("BatchManager available but client did not request MTC, using traditional certificate")
+	}
+	if g.hybridCA != nil && requestedMode != "hybrid" {
+		logger.Debugf("HybridCA available but client did not request hybrid, using traditional certificate")
 	}
 
 	var csc *certauth.CodeSigningCertificate
@@ -469,4 +507,67 @@ func (g *grpcaCAServer) createMTCCertificate(ctx context.Context, principal iden
 	case <-ctx.Done():
 		return nil, handleFulcioGRPCError(ctx, codes.DeadlineExceeded, ctx.Err(), "request cancelled or timed out while waiting for batch")
 	}
+}
+
+// createHybridCertificate creates an ITU-T X.509 (2019) hybrid certificate
+// with both a primary signature and an alternative signature.
+func (g *grpcaCAServer) createHybridCertificate(ctx context.Context, principal identity.Principal, publicKey crypto.PublicKey) (*fulciogrpc.SigningCertificate, error) {
+	logger := log.ContextLogger(ctx)
+
+	csc, err := g.hybridCA.CreateHybridCertificate(ctx, principal, publicKey)
+	if err != nil {
+		// if the error was due to invalid input in the request, return HTTP 400
+		if _, ok := err.(certauth.ValidationError); ok {
+			return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, err.Error())
+		}
+		err = fmt.Errorf("error creating hybrid certificate: %w", err)
+		return nil, handleFulcioGRPCError(ctx, codes.Internal, err, genericCAError)
+	}
+
+	// Submit to CTL if configured
+	var sctBytes []byte
+	if g.ct != nil {
+		sct, err := g.ct.AddChain(ctx, ctl.BuildCTChain(csc.FinalCertificate, csc.FinalChain))
+		if err != nil {
+			return nil, handleFulcioGRPCError(ctx, codes.Internal, err, failedToEnterCertInCTL)
+		}
+		addChainResp, err := ctl.ToAddChainResponse(sct)
+		if err != nil {
+			return nil, handleFulcioGRPCError(ctx, codes.Internal, err, failedToMarshalSCT)
+		}
+		sctBytes, err = json.Marshal(addChainResp)
+		if err != nil {
+			return nil, handleFulcioGRPCError(ctx, codes.Internal, err, failedToMarshalSCT)
+		}
+	} else {
+		logger.Info("Skipping CT log upload for hybrid certificate.")
+	}
+
+	finalPEM, err := csc.CertPEM()
+	if err != nil {
+		return nil, handleFulcioGRPCError(ctx, codes.Internal, err, failedToMarshalCert)
+	}
+
+	finalChainPEM, err := csc.ChainPEM()
+	if err != nil {
+		return nil, handleFulcioGRPCError(ctx, codes.Internal, err, failedToMarshalCert)
+	}
+
+	result := &fulciogrpc.SigningCertificate{
+		Certificate: &fulciogrpc.SigningCertificate_SignedCertificateDetachedSct{
+			SignedCertificateDetachedSct: &fulciogrpc.SigningCertificateDetachedSCT{
+				Chain: &fulciogrpc.CertificateChain{
+					Certificates: append([]string{finalPEM}, finalChainPEM...),
+				},
+			},
+		},
+	}
+	if len(sctBytes) > 0 {
+		result.GetSignedCertificateDetachedSct().SignedCertificateTimestamp = sctBytes
+	}
+
+	metricNewEntries.Inc()
+	logger.Infof("Issued hybrid certificate with alternative signature algorithm: %s", g.hybridCA.GetAltAlgorithm())
+
+	return result, nil
 }

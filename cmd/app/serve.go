@@ -105,6 +105,8 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().String("fileca-key", "", "Path to CA encrypted private key")
 	cmd.Flags().String("fileca-key-passwd", "", "Password to decrypt CA private key")
 	cmd.Flags().Bool("fileca-watch", true, "Watch filesystem for updates")
+	cmd.Flags().String("fileca-alt-key", "", "Path to alternative private key for hybrid certificates")
+	cmd.Flags().String("fileca-alt-algorithm", "", "Algorithm for the alternative key, using registry flag format (e.g., ml-dsa-65)")
 	cmd.Flags().String("kms-resource", "", "KMS key resource path. Must be prefixed with awskms://, azurekms://, gcpkms://, or hashivault://")
 	cmd.Flags().String("kms-cert-chain-path", "", "Path to PEM-encoded CA certificate chain for KMS-backed CA")
 	cmd.Flags().Uint("gcp-kms-retries", 0, "Number of retries for GCP KMS requests")
@@ -285,7 +287,20 @@ func runServeCmd(cmd *cobra.Command, args []string) { //nolint: revive
 		keyFile := viper.GetString("fileca-key")
 		keyPass := viper.GetString("fileca-key-passwd")
 		watch := viper.GetBool("fileca-watch")
-		baseca, err = fileca.NewFileCA(certFile, keyFile, keyPass, watch)
+		altKeyFile := viper.GetString("fileca-alt-key")
+		altAlgorithm := viper.GetString("fileca-alt-algorithm")
+		if altKeyFile != "" {
+			log.Logger.Infof("Creating hybrid CA with alt key: %s", altKeyFile)
+			baseca, err = fileca.NewHybridFileCA(certFile, keyFile, keyPass, altKeyFile, "", altAlgorithm, watch)
+			if err != nil {
+				log.Logger.Errorf("Failed to create hybrid CA: %v, falling back to regular fileCA", err)
+				baseca, err = fileca.NewFileCA(certFile, keyFile, keyPass, watch)
+			} else {
+				log.Logger.Info("Successfully created hybrid CA")
+			}
+		} else {
+			baseca, err = fileca.NewFileCA(certFile, keyFile, keyPass, watch)
+		}
 	case "ephemeralca":
 		baseca, err = ephemeralca.NewEphemeralCA()
 	case "kmsca":
@@ -521,6 +536,7 @@ func duplexHealthz(_ context.Context, mux *runtime.ServeMux, endpoint string, op
 }
 
 func StartDuplexServer(ctx context.Context, cfg *config.FulcioConfig, ctClient *ctclient.LogClient, baseca certauth.CertificateAuthority, algorithmRegistry *signature.AlgorithmRegistryConfig, host string, port, metricsPort int, ip identity.IssuerPool) error {
+	log.Logger.Infof("StartDuplexServer called with baseca type: %T", baseca)
 	logger, opts := log.SetupGRPCLogging()
 
 	d := duplex.New(
@@ -545,7 +561,17 @@ func StartDuplexServer(ctx context.Context, cfg *config.FulcioConfig, ctClient *
 	if err != nil {
 		return fmt.Errorf("failed to setup MTC batching: %w", err)
 	}
-	grpcCAServer := server.NewGRPCCAServerWithBatching(ctClient, baseca, algorithmRegistry, ip, batchManager)
+
+	// Check if baseca implements HybridCA interface for hybrid certificate support
+	var grpcCAServer server.GRPCCAServer
+	log.Logger.Infof("Checking baseca type: %T", baseca)
+	if hybridCA, ok := baseca.(certauth.HybridCA); ok {
+		log.Logger.Info("Using hybrid CA server with alternative signing key")
+		grpcCAServer = server.NewGRPCCAServerWithHybridAndBatching(ctClient, hybridCA, algorithmRegistry, ip, batchManager)
+	} else {
+		log.Logger.Info("baseca does not implement HybridCA, using regular server")
+		grpcCAServer = server.NewGRPCCAServerWithBatching(ctClient, baseca, algorithmRegistry, ip, batchManager)
+	}
 	protobuf.RegisterCAServer(d.Server, grpcCAServer)
 	if err := d.RegisterHandler(ctx, protobuf.RegisterCAHandlerFromEndpoint); err != nil {
 		return fmt.Errorf("registering grpc ca handler: %w", err)
