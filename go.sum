@@ -376,14 +376,6 @@ github.com/secure-systems-lab/go-securesystemslib v0.9.1 h1:nZZaNz4DiERIQguNy0cL
 github.com/secure-systems-lab/go-securesystemslib v0.9.1/go.mod h1:np53YzT0zXGMv6x4iEWc9Z59uR+x+ndLwCLqPYpLXVU=
 github.com/shopspring/decimal v1.4.0 h1:bxl37RwXBklmTi0C79JfXCEBD1cqqHt0bbgBAGFp81k=
 github.com/shopspring/decimal v1.4.0/go.mod h1:gawqmDU56v4yIKSwfBSFip1HdCCXN8/+DMd9qYNcwME=
-github.com/signed-sealed-delivered/protobuf-specs v0.0.0-20251223173609-5b1543b0554f h1:lq1OGmqi8Eu5IrzP+YUk1uxgD/8OFzymxYmvzxOuUj4=
-github.com/signed-sealed-delivered/protobuf-specs v0.0.0-20251223173609-5b1543b0554f/go.mod h1:4uStRG7Klw8I2gR9I3P+iBlBf0vvYyWPoqWWKcuGnk8=
-github.com/signed-sealed-delivered/sigstore v0.0.0-20251203153608-e2a24423c4a6 h1:VSD6UTgBL9P+KBztL6qpMorPdXIZUPpbe68/sB+QRk0=
-github.com/signed-sealed-delivered/sigstore v0.0.0-20251203153608-e2a24423c4a6/go.mod h1:2X3Kt1nBmuZAcshMKHtOF4PMGOccuiCW4qQC8h3gac0=
-github.com/signed-sealed-delivered/sigstore-go v0.0.0-20260107191636-9344b5a165ce h1:DYIHSBJt8UzVqRF0w3yy6cmXStRTv5ck4m0CMkzPFKk=
-github.com/signed-sealed-delivered/sigstore-go v0.0.0-20260107191636-9344b5a165ce/go.mod h1:OToIPsiQB26yVE4bXrQhFFu0n8SVawERODLAxlHVAx8=
-github.com/sigstore/rekor v1.4.3 h1:2+aw4Gbgumv8vYM/QVg6b+hvr4x4Cukur8stJrVPKU0=
-github.com/sigstore/rekor v1.4.3/go.mod h1:o0zgY087Q21YwohVvGwV9vK1/tliat5mfnPiVI3i75o=
 github.com/sigstore/sigstore/pkg/signature/kms/aws v1.10.0 h1:UOHpiyezCj5RuixgIvCV3QyuxIGQT+N6nGZEXA7OTTY=
 github.com/sigstore/sigstore/pkg/signature/kms/aws v1.10.0/go.mod h1:U0CZmA2psabDa8DdiV7yXab0AHODzfKqvD2isH7Hrvw=
 github.com/sigstore/sigstore/pkg/signature/kms/azure v1.10.0 h1:fq4+8Y4YadxeF8mzhoMRPZ1mVvDYXmI3BfS0vlkPT7M=

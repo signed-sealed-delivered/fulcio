@@ -15,9 +15,12 @@
 package batching
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"sort"
 
 	"github.com/sigstore/fulcio/pkg/ca"
 	"github.com/sigstore/fulcio/pkg/generated/protobuf"
@@ -96,16 +99,67 @@ func (p *DefaultBatchProcessor) ProcessBatch(ctx context.Context, requests []*Ba
 		return fmt.Errorf("failed to sign subtree with all signers: %w", err)
 	}
 
-	// knrc - we use the first signer, but it would be good to support
-	// multiple signatures in the hashedrekord
-	signerImpl, ok := p.subtreeSigners[0].(*SubtreeSignerImpl)
-	if !ok {
-		return fmt.Errorf("first signer must be a SubtreeSignerImpl")
-	}
-
+	// Build extended data: compositeMessage || (keyHash1 || sig1) || (keyHash2 || sig2) || ...
+	// This commits the hashedrekord to ALL subtree signatures
 	compositeMessage, err := mtc.ConstructSubtreeMessage(subtreeRoot, int64(len(validEntries)), logID)
 	if err != nil {
 		return fmt.Errorf("failed to construct composite message for Rekor: %w", err)
+	}
+
+	// Build key-hash-prefixed signatures, sorted by key hash for deterministic ordering
+	type keyedSig struct {
+		KeyHash   [32]byte
+		Signature []byte
+	}
+	var keyedSigs []keyedSig
+
+	for _, signer := range p.subtreeSigners {
+		signerImpl, ok := signer.(*SubtreeSignerImpl)
+		if !ok {
+			continue
+		}
+
+		pubKey, err := signerImpl.PublicKey()
+		if err != nil {
+			continue
+		}
+
+		keyDER, err := cryptoutils.MarshalPublicKeyToDER(pubKey)
+		if err != nil {
+			continue
+		}
+		keyHash := sha256.Sum256(keyDER)
+
+		// Find the corresponding signature from subtreeSignatures by key hint
+		keyHint := hex.EncodeToString(keyHash[:4])
+		for _, subtreeSig := range subtreeSignatures {
+			if subtreeSig.GetKeyHint() == keyHint {
+				keyedSigs = append(keyedSigs, keyedSig{
+					KeyHash:   keyHash,
+					Signature: subtreeSig.GetSignature(),
+				})
+				break
+			}
+		}
+	}
+
+	// Sort by key hash for deterministic ordering
+	sort.Slice(keyedSigs, func(i, j int) bool {
+		return bytes.Compare(keyedSigs[i].KeyHash[:], keyedSigs[j].KeyHash[:]) < 0
+	})
+
+	// Build extended data
+	extendedData := make([]byte, 0, len(compositeMessage)+len(keyedSigs)*(32+4096))
+	extendedData = append(extendedData, compositeMessage...)
+	for _, ks := range keyedSigs {
+		extendedData = append(extendedData, ks.KeyHash[:]...)
+		extendedData = append(extendedData, ks.Signature...)
+	}
+
+	// Use first signer (classical) for hashedrekord signature
+	signerImpl, ok := p.subtreeSigners[0].(*SubtreeSignerImpl)
+	if !ok {
+		return fmt.Errorf("first signer must be a SubtreeSignerImpl")
 	}
 
 	signerPubKey, err := signerImpl.PublicKey()
@@ -118,13 +172,15 @@ func (p *DefaultBatchProcessor) ProcessBatch(ctx context.Context, requests []*Ba
 		return fmt.Errorf("failed to derive hash algorithm: %w", err)
 	}
 
+	// Hash the extended data (commits to all subtree signatures)
 	hasher := hashFunc.New()
-	hasher.Write(compositeMessage)
+	hasher.Write(extendedData)
 	rekorDigest := hasher.Sum(nil)
 
+	// Create a NEW signature over extendedData for the hashedrekord entry
 	rekorSignature, err := signerImpl.signer.Sign(nil, rekorDigest, hashFunc)
 	if err != nil {
-		return fmt.Errorf("failed to sign composite message for Rekor: %w", err)
+		return fmt.Errorf("failed to sign extended data for Rekor: %w", err)
 	}
 
 	hashedrekordKeyIDBytes, err := ca.HashPublicKey(signerPubKey)
