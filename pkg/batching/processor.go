@@ -168,6 +168,13 @@ func (p *DefaultBatchProcessor) ProcessBatch(ctx context.Context, requests []*Ba
 			Hashes:    proof.Hashes,
 		}
 
+		var inclusionPromise *protobuf.InclusionPromise
+		if len(batchEntry.SignedEntryTimestamp) > 0 {
+			inclusionPromise = &protobuf.InclusionPromise{
+				SignedEntryTimestamp: batchEntry.SignedEntryTimestamp,
+			}
+		}
+
 		mtcCert := &protobuf.MTCCertificate{
 			TbsCertificateLogEntry: entry,
 			MtcProof: &protobuf.MTCProof{
@@ -179,6 +186,7 @@ func (p *DefaultBatchProcessor) ProcessBatch(ctx context.Context, requests []*Ba
 				CertificateInclusionProof: certProof,
 				HashedrekordSignature:     rekorSignature,
 				HashedrekordKeyId:         hashedrekordKeyID[:],
+				InclusionPromise:          inclusionPromise,
 			},
 		}
 		p.deliverSuccess(requests[validIndices[i]], mtcCert)

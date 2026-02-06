@@ -237,6 +237,12 @@ message Checkpoint {
     string envelope = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
+// InclusionPromise is the signed entry timestamp from Rekor.
+// This is Rekor's signature over (body, log_index, log_id, integrated_time).
+message InclusionPromise {
+    bytes signed_entry_timestamp = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
 // CertificateInclusionProof proves that a specific certificate is included in a
 // Fulcio batch by providing the Merkle path from the certificate's leaf hash to
 // the batch's subtree root.
@@ -285,6 +291,11 @@ message MTCProof {
     // The SHA-256 hash of the DER-encoded Fulcio CA public key that was included
     // in the hashedrekord entry uploaded to Rekor.
     bytes hashedrekord_key_id = 8 [(google.api.field_behavior) = REQUIRED];
+
+    // The inclusion promise/signed entry timestamp from Rekor.
+    // This is Rekor's signature over (body, log_index, log_id, integrated_time).
+    // This provides a signed timestamp that can be verified against Rekor's public key.
+    InclusionPromise inclusion_promise = 9;
 }
 
 // MTCCertificate is a Merkle Tree Certificate containing a compact certificate

@@ -36,7 +36,8 @@ type RekorClient interface {
 
 // BatchRekorEntry represents a batch's Rekor entry with inclusion proof.
 type BatchRekorEntry struct {
-	LogIndex       int64
-	InclusionProof *protobuf.InclusionProof
-	IntegratedTime int64
+	LogIndex             int64
+	InclusionProof       *protobuf.InclusionProof
+	IntegratedTime       int64
+	SignedEntryTimestamp []byte
 }

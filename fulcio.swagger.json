@@ -290,6 +290,19 @@
         "value"
       ]
     },
+    "v2InclusionPromise": {
+      "type": "object",
+      "properties": {
+        "signedEntryTimestamp": {
+          "type": "string",
+          "format": "byte"
+        }
+      },
+      "description": "InclusionPromise is the signed entry timestamp from Rekor.\nThis is Rekor's signature over (body, log_index, log_id, integrated_time).",
+      "required": [
+        "signedEntryTimestamp"
+      ]
+    },
     "v2InclusionProof": {
       "type": "object",
       "properties": {
@@ -386,6 +399,10 @@
           "type": "string",
           "format": "byte",
           "description": "The SHA-256 hash of the DER-encoded Fulcio CA public key that was included\nin the hashedrekord entry uploaded to Rekor."
+        },
+        "inclusionPromise": {
+          "$ref": "#/definitions/v2InclusionPromise",
+          "description": "The inclusion promise/signed entry timestamp from Rekor.\nThis is Rekor's signature over (body, log_index, log_id, integrated_time).\nThis provides a signed timestamp that can be verified against Rekor's public key."
         }
       },
       "description": "MTCProof contains all verification material for a Merkle Tree Certificate.",
