@@ -18,8 +18,8 @@ FROM golang:1.25.4@sha256:e68f6a00e88586577fafa4d9cefad1349c2be70d21244321321c40
 WORKDIR /root/
 
 RUN go install github.com/google/trillian/cmd/createtree@v1.6.0
-ADD ./config/logid.sh /root/
-ADD ./config/ctfe /root/ctfe
+ADD fulcio/config/logid.sh /root/
+ADD fulcio/config/ctfe /root/ctfe
 RUN chmod +x /root/logid.sh
 
 CMD ["/root/logid.sh"]

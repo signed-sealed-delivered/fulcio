@@ -18,15 +18,28 @@ ENV APP_ROOT=/opt/app-root
 ENV GOPATH=$APP_ROOT
 ENV GOPRIVATE=github.com/signed-sealed-delivered/*
 
+# Build tags for optional features (e.g., pq_circl for post-quantum support)
+ARG GO_BUILD_TAGS=""
+
 WORKDIR $APP_ROOT/src/
-ADD go.mod go.sum $APP_ROOT/src/
-RUN --mount=type=secret,id=netrc,target=/root/.netrc go mod download
+
+# Copy sibling directories that are referenced in go.mod replace directives
+# These must be copied BEFORE go mod download because go.mod references them
+COPY protobuf-specs $APP_ROOT/protobuf-specs/
+COPY sigstore-go $APP_ROOT/sigstore-go/
+COPY sigstore $APP_ROOT/sigstore/
+COPY rekor $APP_ROOT/rekor/
+
+# Copy fulcio go.mod and go.sum
+COPY fulcio/go.mod fulcio/go.sum $APP_ROOT/src/
+RUN go mod download
 
 # Add source code
-ADD ./ $APP_ROOT/src/
+COPY fulcio/ $APP_ROOT/src/
 
-RUN go build -o server main.go
-RUN CGO_ENABLED=1 go build -gcflags "all=-N -l" -o server_debug main.go
+# Build with optional tags (empty string is valid for -tags flag)
+RUN go build -tags "${GO_BUILD_TAGS}" -o server main.go
+RUN CGO_ENABLED=1 go build -tags "${GO_BUILD_TAGS}" -gcflags "all=-N -l" -o server_debug main.go
 
 # Multi-Stage production build
 FROM golang:1.25.4@sha256:e68f6a00e88586577fafa4d9cefad1349c2be70d21244321321c407474ff9bf2 AS deploy

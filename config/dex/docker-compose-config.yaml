@@ -31,18 +31,22 @@ expiry:
 
 oauth2:
   responseTypes: [ "code" ]
-  alwaysShowLoginScreen: true
+  alwaysShowLoginScreen: false
   skipApprovalScreen: true
 
 connectors:
-- type: mockCallback
-  id: https://any.valid.url/
-  name: AlwaysApprovesOIDCProvider
+- type: mockPassword
+  id: mock
+  name: Example
+  config:
+    username: "test@example.com"
+    password: "password"
 
 staticClients:
   - id: fulcio
     public: true
     name: 'Fulcio in Docker Compose'
-
-# Dex's issuer URL + "/callback"
-redirectURI: http://dex-idp:8888/auth/callback
+    redirectURIs:
+      - http://localhost:8888/callback
+      - http://dex-idp:8888/callback
+      - http://dex-idp:8888/auth/callback
