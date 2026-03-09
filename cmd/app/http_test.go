@@ -53,7 +53,7 @@ func setupHTTPServer(t *testing.T) (httpServer, string) {
 	if err != nil {
 		t.Error(err)
 	}
-	grpcServer, err := createGRPCServer(nil, nil, &TrivialCertificateAuthority{}, algorithmRegistry, nil)
+	grpcServer, err := createGRPCServer(nil, nil, &TrivialCertificateAuthority{}, nil, algorithmRegistry, nil)
 	if err != nil {
 		t.Error(err)
 	}
@@ -103,7 +103,7 @@ func setupHTTPServerWithGRPCTLS(t *testing.T) (httpServer, string) {
 	if err != nil {
 		t.Error(err)
 	}
-	grpcServer, err := createGRPCServer(nil, nil, &TrivialCertificateAuthority{}, algorithmRegistry, nil)
+	grpcServer, err := createGRPCServer(nil, nil, &TrivialCertificateAuthority{}, nil, algorithmRegistry, nil)
 	if err != nil {
 		t.Error(err)
 	}

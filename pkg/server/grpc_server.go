@@ -63,11 +63,11 @@ func NewGRPCCAServerWithBatching(ct *ctclient.LogClient, ca certauth.Certificate
 }
 
 // NewGRPCCAServerWithHybrid creates a new gRPC server with hybrid certificate support.
-// The hybridCA parameter provides the alternative signing capability for hybrid certificates.
-func NewGRPCCAServerWithHybrid(ct *ctclient.LogClient, hybridCA certauth.HybridCA, algorithmRegistry *signature.AlgorithmRegistryConfig, ip identity.IssuerPool) GRPCCAServer {
+// ca handles standard certificate issuance, and hybridCA handles hybrid certificate issuance.
+func NewGRPCCAServerWithHybrid(ct *ctclient.LogClient, ca certauth.CertificateAuthority, hybridCA certauth.CertificateAuthority, algorithmRegistry *signature.AlgorithmRegistryConfig, ip identity.IssuerPool) GRPCCAServer {
 	return &grpcaCAServer{
 		ct:                ct,
-		ca:                hybridCA,
+		ca:                ca,
 		algorithmRegistry: algorithmRegistry,
 		IssuerPool:        ip,
 		hybridCA:          hybridCA,
@@ -75,10 +75,10 @@ func NewGRPCCAServerWithHybrid(ct *ctclient.LogClient, hybridCA certauth.HybridC
 }
 
 // NewGRPCCAServerWithHybridAndBatching creates a new gRPC server with both hybrid and batching support.
-func NewGRPCCAServerWithHybridAndBatching(ct *ctclient.LogClient, hybridCA certauth.HybridCA, algorithmRegistry *signature.AlgorithmRegistryConfig, ip identity.IssuerPool, batchManager *batching.BatchManager) GRPCCAServer {
+func NewGRPCCAServerWithHybridAndBatching(ct *ctclient.LogClient, ca certauth.CertificateAuthority, hybridCA certauth.CertificateAuthority, algorithmRegistry *signature.AlgorithmRegistryConfig, ip identity.IssuerPool, batchManager *batching.BatchManager) GRPCCAServer {
 	return &grpcaCAServer{
 		ct:                ct,
-		ca:                hybridCA,
+		ca:                ca,
 		algorithmRegistry: algorithmRegistry,
 		IssuerPool:        ip,
 		batchManager:      batchManager,
@@ -97,7 +97,7 @@ type grpcaCAServer struct {
 	algorithmRegistry *signature.AlgorithmRegistryConfig
 	identity.IssuerPool
 	batchManager *batching.BatchManager
-	hybridCA     certauth.HybridCA
+	hybridCA     certauth.CertificateAuthority
 }
 
 func (g *grpcaCAServer) CreateSigningCertificate(ctx context.Context, request *fulciogrpc.CreateSigningCertificateRequest) (*fulciogrpc.SigningCertificate, error) {
@@ -514,7 +514,7 @@ func (g *grpcaCAServer) createMTCCertificate(ctx context.Context, principal iden
 func (g *grpcaCAServer) createHybridCertificate(ctx context.Context, principal identity.Principal, publicKey crypto.PublicKey) (*fulciogrpc.SigningCertificate, error) {
 	logger := log.ContextLogger(ctx)
 
-	csc, err := g.hybridCA.CreateHybridCertificate(ctx, principal, publicKey)
+	csc, err := g.hybridCA.CreateCertificate(ctx, principal, publicKey)
 	if err != nil {
 		// if the error was due to invalid input in the request, return HTTP 400
 		if _, ok := err.(certauth.ValidationError); ok {
@@ -567,7 +567,6 @@ func (g *grpcaCAServer) createHybridCertificate(ctx context.Context, principal i
 	}
 
 	metricNewEntries.Inc()
-	logger.Infof("Issued hybrid certificate with alternative signature algorithm: %s", g.hybridCA.GetAltAlgorithm())
 
 	return result, nil
 }

@@ -30,23 +30,3 @@ type CertificateAuthority interface {
 	TrustBundle(ctx context.Context) ([][]*x509.Certificate, error)
 	Close() error
 }
-
-// HybridCA extends CertificateAuthority to support ITU-T X.509 (2019) hybrid
-// certificates that contain both a primary signature and an alternative signature
-// from a different algorithm.
-type HybridCA interface {
-	CertificateAuthority
-
-	// CreateHybridCertificate creates a certificate with both primary and alternative
-	// signatures following ITU-T X.509 (2019) Annex K. The certificate contains
-	// SubjectAltPublicKeyInfo, AltSignatureAlgorithm, and AltSignatureValue extensions.
-	CreateHybridCertificate(ctx context.Context, principal identity.Principal, publicKey crypto.PublicKey) (*CodeSigningCertificate, error)
-
-	// GetAltPublicKey returns the alternative public key used for hybrid certificates.
-	// This key is embedded in the SubjectAltPublicKeyInfo extension.
-	GetAltPublicKey() (crypto.PublicKey, error)
-
-	// GetAltAlgorithm returns the name of the alternative signature algorithm
-	// (e.g., "ML-DSA-65", "ML-DSA-87").
-	GetAltAlgorithm() string
-}

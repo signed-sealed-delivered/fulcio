@@ -47,7 +47,7 @@ type hybridFileCA struct {
 //   - altKeyPass: Password for the alternative key (empty string if unencrypted)
 //   - altAlgorithm: Algorithm for the alternative key using registry flag format (e.g., "ml-dsa-65")
 //   - watch: Whether to watch for file changes
-func NewHybridFileCA(certPath, keyPath, keyPass, altKeyPath, altKeyPass, altAlgorithm string, watch bool) (ca.HybridCA, error) {
+func NewHybridFileCA(certPath, keyPath, keyPass, altKeyPath, altKeyPass, altAlgorithm string, watch bool) (ca.CertificateAuthority, error) {
 	if altAlgorithm == "" {
 		return nil, errors.New("alt_algorithm is required")
 	}
@@ -156,9 +156,6 @@ func ioWatchHybrid(certPath, keyPath, keyPass, altKeyPath, altKeyPass string, wa
 func (fca *hybridFileCA) Close() error {
 	return nil
 }
-
-// Ensure hybridFileCA implements HybridCA interface
-var _ ca.HybridCA = (*hybridFileCA)(nil)
 
 // TrustBundle returns the CA certificate chain.
 func (fca *hybridFileCA) TrustBundle(_ context.Context) ([][]*x509.Certificate, error) {

@@ -269,6 +269,7 @@ func runServeCmd(cmd *cobra.Command, args []string) { //nolint: revive
 	}
 
 	var baseca certauth.CertificateAuthority
+	var hybridCA certauth.CertificateAuthority
 	switch viper.GetString("ca") {
 	case "googleca":
 		baseca, err = googlecav1.NewCertAuthorityService(cmd.Context(), viper.GetString("gcp_private_ca_parent"))
@@ -289,17 +290,16 @@ func runServeCmd(cmd *cobra.Command, args []string) { //nolint: revive
 		watch := viper.GetBool("fileca-watch")
 		altKeyFile := viper.GetString("fileca-alt-key")
 		altAlgorithm := viper.GetString("fileca-alt-algorithm")
-		if altKeyFile != "" {
+		baseca, err = fileca.NewFileCA(certFile, keyFile, keyPass, watch)
+		if err == nil && altKeyFile != "" {
 			log.Logger.Infof("Creating hybrid CA with alt key: %s", altKeyFile)
-			baseca, err = fileca.NewHybridFileCA(certFile, keyFile, keyPass, altKeyFile, "", altAlgorithm, watch)
+			hybridCA, err = fileca.NewHybridFileCA(certFile, keyFile, keyPass, altKeyFile, "", altAlgorithm, watch)
 			if err != nil {
-				log.Logger.Errorf("Failed to create hybrid CA: %v, falling back to regular fileCA", err)
-				baseca, err = fileca.NewFileCA(certFile, keyFile, keyPass, watch)
+				log.Logger.Errorf("Failed to create hybrid CA: %v, hybrid mode disabled", err)
+				err = nil
 			} else {
 				log.Logger.Info("Successfully created hybrid CA")
 			}
-		} else {
-			baseca, err = fileca.NewFileCA(certFile, keyFile, keyPass, watch)
 		}
 	case "ephemeralca":
 		baseca, err = ephemeralca.NewEphemeralCA()
@@ -328,6 +328,9 @@ func runServeCmd(cmd *cobra.Command, args []string) { //nolint: revive
 		log.Logger.Fatal(err)
 	}
 	defer baseca.Close()
+	if hybridCA != nil {
+		defer hybridCA.Close()
+	}
 
 	var ctClient *ctclient.LogClient
 	if logURL := viper.GetString("ct-log-url"); logURL != "" {
@@ -381,7 +384,7 @@ func runServeCmd(cmd *cobra.Command, args []string) { //nolint: revive
 		port := viper.GetInt("port")
 		metricsPort := viper.GetInt("metrics-port")
 		// StartDuplexServer will always return an error, log fatally if it's non-nil
-		if err := StartDuplexServer(ctx, cfg, ctClient, baseca, algorithmRegistry, viper.GetString("host"), port, metricsPort, ip); err != http.ErrServerClosed {
+		if err := StartDuplexServer(ctx, cfg, ctClient, baseca, hybridCA, algorithmRegistry, viper.GetString("host"), port, metricsPort, ip); err != http.ErrServerClosed {
 			log.Logger.Fatal(err)
 		}
 		return
@@ -394,7 +397,7 @@ func runServeCmd(cmd *cobra.Command, args []string) { //nolint: revive
 
 	reg := prometheus.NewRegistry()
 
-	grpcServer, err := createGRPCServer(cfg, ctClient, baseca, algorithmRegistry, ip)
+	grpcServer, err := createGRPCServer(cfg, ctClient, baseca, hybridCA, algorithmRegistry, ip)
 	if err != nil {
 		log.Logger.Fatal(err)
 	}
@@ -535,8 +538,7 @@ func duplexHealthz(_ context.Context, mux *runtime.ServeMux, endpoint string, op
 	return nil
 }
 
-func StartDuplexServer(ctx context.Context, cfg *config.FulcioConfig, ctClient *ctclient.LogClient, baseca certauth.CertificateAuthority, algorithmRegistry *signature.AlgorithmRegistryConfig, host string, port, metricsPort int, ip identity.IssuerPool) error {
-	log.Logger.Infof("StartDuplexServer called with baseca type: %T", baseca)
+func StartDuplexServer(ctx context.Context, cfg *config.FulcioConfig, ctClient *ctclient.LogClient, baseca certauth.CertificateAuthority, hybridCA certauth.CertificateAuthority, algorithmRegistry *signature.AlgorithmRegistryConfig, host string, port, metricsPort int, ip identity.IssuerPool) error {
 	logger, opts := log.SetupGRPCLogging()
 
 	d := duplex.New(
@@ -562,14 +564,11 @@ func StartDuplexServer(ctx context.Context, cfg *config.FulcioConfig, ctClient *
 		return fmt.Errorf("failed to setup MTC batching: %w", err)
 	}
 
-	// Check if baseca implements HybridCA interface for hybrid certificate support
 	var grpcCAServer server.GRPCCAServer
-	log.Logger.Infof("Checking baseca type: %T", baseca)
-	if hybridCA, ok := baseca.(certauth.HybridCA); ok {
+	if hybridCA != nil {
 		log.Logger.Info("Using hybrid CA server with alternative signing key")
-		grpcCAServer = server.NewGRPCCAServerWithHybridAndBatching(ctClient, hybridCA, algorithmRegistry, ip, batchManager)
+		grpcCAServer = server.NewGRPCCAServerWithHybridAndBatching(ctClient, baseca, hybridCA, algorithmRegistry, ip, batchManager)
 	} else {
-		log.Logger.Info("baseca does not implement HybridCA, using regular server")
 		grpcCAServer = server.NewGRPCCAServerWithBatching(ctClient, baseca, algorithmRegistry, ip, batchManager)
 	}
 	protobuf.RegisterCAServer(d.Server, grpcCAServer)
