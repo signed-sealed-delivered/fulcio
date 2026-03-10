@@ -227,7 +227,8 @@ func (p *DefaultBatchProcessor) ProcessBatch(ctx context.Context, requests []*Ba
 		var inclusionPromise *protobuf.InclusionPromise
 		if len(batchEntry.SignedEntryTimestamp) > 0 {
 			inclusionPromise = &protobuf.InclusionPromise{
-				SignedEntryTimestamp: batchEntry.SignedEntryTimestamp,
+				SignedEntryTimestamp:            batchEntry.SignedEntryTimestamp,
+				AdditionalSignedEntryTimestamps: batchEntry.AdditionalSignedEntryTimestamps,
 			}
 		}
 

@@ -203,6 +203,25 @@
         }
       }
     },
+    "v2AdditionalSignedEntryTimestamp": {
+      "type": "object",
+      "properties": {
+        "logId": {
+          "type": "string",
+          "description": "The hex-encoded SHA256 hash of the DER-encoded public key of the log that produced this SET."
+        },
+        "signedEntryTimestamp": {
+          "type": "string",
+          "format": "byte",
+          "description": "The signed entry timestamp bytes."
+        }
+      },
+      "description": "AdditionalSignedEntryTimestamp pairs a signed entry timestamp with the\nlog ID of the signer that produced it, for hybrid-mode transparency logs.",
+      "required": [
+        "logId",
+        "signedEntryTimestamp"
+      ]
+    },
     "v2CertificateChain": {
       "type": "object",
       "properties": {
@@ -296,6 +315,14 @@
         "signedEntryTimestamp": {
           "type": "string",
           "format": "byte"
+        },
+        "additionalSignedEntryTimestamps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v2AdditionalSignedEntryTimestamp"
+          },
+          "description": "Additional signed entry timestamps from hybrid-mode transparency logs."
         }
       },
       "description": "InclusionPromise is the signed entry timestamp from Rekor.\nThis is Rekor's signature over (body, log_index, log_id, integrated_time).",

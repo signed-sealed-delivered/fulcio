@@ -177,6 +177,18 @@ func (r *rekorClient) UploadBatch(ctx context.Context, hashValue []byte, hashAlg
 			signedEntryTimestamp = entry.Verification.SignedEntryTimestamp
 		}
 
+		var additionalSETs []*protobuf.AdditionalSignedEntryTimestamp
+		if entry.Verification != nil {
+			for _, a := range entry.Verification.AdditionalSignedEntryTimestamps {
+				if a != nil && a.LogID != nil && a.SignedEntryTimestamp != nil {
+					additionalSETs = append(additionalSETs, &protobuf.AdditionalSignedEntryTimestamp{
+						LogId:                *a.LogID,
+						SignedEntryTimestamp: []byte(*a.SignedEntryTimestamp),
+					})
+				}
+			}
+		}
+
 		return &BatchRekorEntry{
 			LogIndex: *entry.LogIndex,
 			InclusionProof: &protobuf.InclusionProof{
@@ -188,8 +200,9 @@ func (r *rekorClient) UploadBatch(ctx context.Context, hashValue []byte, hashAlg
 					Envelope: *inclusionProof.Checkpoint,
 				},
 			},
-			IntegratedTime:       integratedTime,
-			SignedEntryTimestamp: signedEntryTimestamp,
+			IntegratedTime:                  integratedTime,
+			SignedEntryTimestamp:            signedEntryTimestamp,
+			AdditionalSignedEntryTimestamps: additionalSETs,
 		}, nil
 	}
 

@@ -237,10 +237,21 @@ message Checkpoint {
     string envelope = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
+// AdditionalSignedEntryTimestamp pairs a signed entry timestamp with the
+// log ID of the signer that produced it, for hybrid-mode transparency logs.
+message AdditionalSignedEntryTimestamp {
+    // The hex-encoded SHA256 hash of the DER-encoded public key of the log that produced this SET.
+    string log_id = 1 [(google.api.field_behavior) = REQUIRED];
+    // The signed entry timestamp bytes.
+    bytes signed_entry_timestamp = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
 // InclusionPromise is the signed entry timestamp from Rekor.
 // This is Rekor's signature over (body, log_index, log_id, integrated_time).
 message InclusionPromise {
     bytes signed_entry_timestamp = 1 [(google.api.field_behavior) = REQUIRED];
+    // Additional signed entry timestamps from hybrid-mode transparency logs.
+    repeated AdditionalSignedEntryTimestamp additional_signed_entry_timestamps = 2;
 }
 
 // CertificateInclusionProof proves that a specific certificate is included in a
