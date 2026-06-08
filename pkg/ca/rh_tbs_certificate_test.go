@@ -22,28 +22,28 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/json"
 	"testing"
 
 	"github.com/sigstore/fulcio/pkg/certificate"
+	"github.com/sigstore/sigstore/pkg/cryptoutils"
 )
 
-// mockPrincipal implements identity.Principal for testing
-type mockPrincipal struct {
+// rhmtcMockPrincipal implements identity.Principal for testing
+type rhmtcMockPrincipal struct {
 	name       string
 	extensions []pkix.Extension
 }
 
-func (m *mockPrincipal) Name(ctx context.Context) string {
+func (m *rhmtcMockPrincipal) Name(ctx context.Context) string {
 	return m.name
 }
 
-func (m *mockPrincipal) Embed(ctx context.Context, cert *x509.Certificate) error {
+func (m *rhmtcMockPrincipal) Embed(ctx context.Context, cert *x509.Certificate) error {
 	cert.ExtraExtensions = m.extensions
 	return nil
 }
 
-func TestMakeTBSCertificateLogEntry(t *testing.T) {
+func TestMakeRHMTCTBSCertificateLogEntry(t *testing.T) {
 	ctx := context.Background()
 
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -54,7 +54,7 @@ func TestMakeTBSCertificateLogEntry(t *testing.T) {
 
 	testOID := certificate.OIDIssuerV2
 
-	principal := &mockPrincipal{
+	principal := &rhmtcMockPrincipal{
 		name: "user@example.com",
 		extensions: []pkix.Extension{
 			{
@@ -64,9 +64,9 @@ func TestMakeTBSCertificateLogEntry(t *testing.T) {
 		},
 	}
 
-	entry, err := MakeTBSCertificateLogEntry(ctx, principal, pubKey)
+	entry, err := MakeRHTBSCertificateLogEntry(ctx, principal, pubKey)
 	if err != nil {
-		t.Fatalf("MakeTBSCertificateLogEntry() error = %v", err)
+		t.Fatalf("MakeRHTBSCertificateLogEntry() error = %v", err)
 	}
 
 	if entry.Subject != "user@example.com" {
@@ -77,11 +77,11 @@ func TestMakeTBSCertificateLogEntry(t *testing.T) {
 		t.Errorf("PubKeyHash length = %d, want 32", len(entry.PubKeyHash))
 	}
 
-	expectedHash, err := HashPublicKey(pubKey)
+	ki, err := cryptoutils.NewRHKeyIdentity(pubKey)
 	if err != nil {
 		t.Fatalf("failed to compute expected hash: %v", err)
 	}
-	if string(entry.PubKeyHash) != string(expectedHash) {
+	if string(entry.PubKeyHash) != string(ki.ID()) {
 		t.Error("PubKeyHash doesn't match expected value")
 	}
 
@@ -114,7 +114,7 @@ func TestMakeTBSCertificateLogEntry(t *testing.T) {
 	}
 }
 
-func TestSerializeTBSCertificateLogEntry(t *testing.T) {
+func TestSerializeRHMTCTBSCertificateLogEntry(t *testing.T) {
 	ctx := context.Background()
 
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -123,19 +123,19 @@ func TestSerializeTBSCertificateLogEntry(t *testing.T) {
 	}
 	pubKey := &priv.PublicKey
 
-	principal := &mockPrincipal{
+	principal := &rhmtcMockPrincipal{
 		name:       "test@example.com",
 		extensions: []pkix.Extension{},
 	}
 
-	entry, err := MakeTBSCertificateLogEntry(ctx, principal, pubKey)
+	entry, err := MakeRHTBSCertificateLogEntry(ctx, principal, pubKey)
 	if err != nil {
-		t.Fatalf("MakeTBSCertificateLogEntry() error = %v", err)
+		t.Fatalf("MakeRHTBSCertificateLogEntry() error = %v", err)
 	}
 
-	data, err := SerializeTBSCertificateLogEntry(entry)
+	data, err := SerializeRHTBSCertificateLogEntry(entry)
 	if err != nil {
-		t.Fatalf("SerializeTBSCertificateLogEntry() error = %v", err)
+		t.Fatalf("SerializeRHTBSCertificateLogEntry() error = %v", err)
 	}
 
 	if len(data) == 0 {
@@ -143,9 +143,9 @@ func TestSerializeTBSCertificateLogEntry(t *testing.T) {
 	}
 
 	// Verify deterministic serialization - same entry should produce same bytes
-	data2, err := SerializeTBSCertificateLogEntry(entry)
+	data2, err := SerializeRHTBSCertificateLogEntry(entry)
 	if err != nil {
-		t.Fatalf("SerializeTBSCertificateLogEntry() second call error = %v", err)
+		t.Fatalf("SerializeRHTBSCertificateLogEntry() second call error = %v", err)
 	}
 
 	if !bytes.Equal(data, data2) {
@@ -154,49 +154,31 @@ func TestSerializeTBSCertificateLogEntry(t *testing.T) {
 		t.Logf("Second: %s", string(data2))
 	}
 
-	// Verify the output is valid JSON (JCS is JSON-based)
-	var jsonMap map[string]interface{}
-	if err := json.Unmarshal(data, &jsonMap); err != nil {
-		t.Fatalf("Serialized data is not valid JSON: %v", err)
+	// Binary format: must not look like JSON.
+	if len(data) > 0 && data[0] == '{' {
+		t.Error("Output looks like JSON; expected binary IETF MTC encoding")
 	}
 
-	// Verify expected fields are present
-	if _, ok := jsonMap["subject"]; !ok {
-		t.Error("Missing 'subject' field in JSON")
-	}
-	if _, ok := jsonMap["pubKeyHash"]; !ok {
-		t.Error("Missing 'pubKeyHash' field in JSON")
-	}
-	if _, ok := jsonMap["notBefore"]; !ok {
-		t.Error("Missing 'notBefore' field in JSON")
-	}
-	if _, ok := jsonMap["notAfter"]; !ok {
-		t.Error("Missing 'notAfter' field in JSON")
-	}
-
-	// Verify subject matches
-	if subject, ok := jsonMap["subject"].(string); ok {
-		if subject != entry.Subject {
-			t.Errorf("Subject mismatch: got %s, want %s", subject, entry.Subject)
-		}
-	} else {
-		t.Error("Subject is not a string in JSON")
+	// The subject string must appear verbatim in the binary output.
+	subjectBytes := []byte(entry.Subject)
+	if !bytes.Contains(data, subjectBytes) {
+		t.Errorf("Subject bytes %q not found in binary output", entry.Subject)
 	}
 }
 
-func TestExtractExtensions(t *testing.T) {
+func TestExtractRHMTCExtensions(t *testing.T) {
 	ctx := context.Background()
 
 	tests := []struct {
 		name           string
-		principal      *mockPrincipal
+		principal      *rhmtcMockPrincipal
 		wantExtCount   int
 		wantFirstOID   string
 		wantFirstValue string
 	}{
 		{
 			name: "No extensions",
-			principal: &mockPrincipal{
+			principal: &rhmtcMockPrincipal{
 				name:       "test@example.com",
 				extensions: []pkix.Extension{},
 			},
@@ -204,7 +186,7 @@ func TestExtractExtensions(t *testing.T) {
 		},
 		{
 			name: "Single extension",
-			principal: &mockPrincipal{
+			principal: &rhmtcMockPrincipal{
 				name: "test@example.com",
 				extensions: []pkix.Extension{
 					{
@@ -219,7 +201,7 @@ func TestExtractExtensions(t *testing.T) {
 		},
 		{
 			name: "Multiple extensions",
-			principal: &mockPrincipal{
+			principal: &rhmtcMockPrincipal{
 				name: "https://github.com/org/repo/.github/workflows/release.yml@refs/heads/main",
 				extensions: []pkix.Extension{
 					{
@@ -242,7 +224,7 @@ func TestExtractExtensions(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			extensions, err := extractExtensions(ctx, tt.principal)
+			extensions, err := extractRHMTCExtensions(ctx, tt.principal)
 			if err != nil {
 				t.Fatalf("extractExtensions() error = %v", err)
 			}

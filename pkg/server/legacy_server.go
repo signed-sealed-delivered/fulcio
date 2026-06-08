@@ -102,12 +102,6 @@ func (l *legacyGRPCCAServer) CreateSigningCertificate(ctx context.Context, reque
 		return nil, err
 	}
 
-	if v2Response.GetMtcCertificate() != nil {
-		return nil, handleFulcioGRPCError(ctx, codes.Unimplemented,
-			errors.New("MTC certificates are not supported by the legacy API"),
-			"MTC certificates require the v2 API endpoint")
-	}
-
 	// we need to return a HTTP 201 Created response code to be backward compliant
 	if err = grpc.SetHeader(ctx, metadata.Pairs(HTTPResponseCodeMetadataKey, "201")); err != nil {
 		return nil, err

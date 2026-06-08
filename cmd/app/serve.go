@@ -47,7 +47,6 @@ import (
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	"github.com/sigstore/fulcio/pkg/batching"
 	certauth "github.com/sigstore/fulcio/pkg/ca"
 	"github.com/sigstore/fulcio/pkg/ca/ephemeralca"
 	"github.com/sigstore/fulcio/pkg/ca/fileca"
@@ -60,6 +59,7 @@ import (
 	"github.com/sigstore/fulcio/pkg/generated/protobuf/legacy"
 	"github.com/sigstore/fulcio/pkg/identity"
 	"github.com/sigstore/fulcio/pkg/log"
+	"github.com/sigstore/fulcio/pkg/rhbatching"
 	"github.com/sigstore/fulcio/pkg/server"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/sigstore/sigstore/pkg/signature/kms/gcp"
@@ -136,7 +136,9 @@ func newServeCmd() *cobra.Command {
 	}), "the list of allowed client signing algorithms")
 
 	cmd.Flags().Bool("mtc-batching-enabled", false, "Enable MTC (Merkle Tree Certificate) batching ")
-	cmd.Flags().String("rekor-url", "", "Rekor server URL for MTC batch uploads (required when mtc-batching-enabled is true)")
+	cmd.Flags().String("mtc-monitoring-url", "", "URL for the MTC monitoring log (required when mtc-batching-enabled is true)")
+	cmd.Flags().String("mtc-commitment-url", "", "URL for the MTC commitment log (required when mtc-batching-enabled is true)")
+	cmd.Flags().String("mtc-monitoring-backend", "rekorv1", "Monitoring log backend type: rekorv1 or tessera")
 	cmd.Flags().Duration("mtc-batch-interval", 2*time.Second, "Maximum time to wait before processing an MTC batch")
 	cmd.Flags().Int("mtc-batch-size-threshold", 2500, "Number of requests that triggers immediate MTC batch processing")
 	cmd.Flags().Int("mtc-max-queue-size", 10000, "Maximum number of requests that can be queued for MTC batching")
@@ -475,19 +477,24 @@ func checkServeCmdConfigFile() error {
 	return nil
 }
 
-// setupMTCBatching creates and initializes the batch manager if MTC batching is enabled.
+// setupRHMTCBatching creates and initializes the batch manager if MTC batching is enabled.
 // Returns the batch manager or nil if not enabled.
-func setupMTCBatching(cfg *config.FulcioConfig) (*batching.BatchManager, error) {
+func setupRHMTCBatching(cfg *config.FulcioConfig) (*rhbatching.BatchManager, error) {
 	if !viper.GetBool("mtc-batching-enabled") {
 		return nil, nil
 	}
 
-	rekorURL := viper.GetString("rekor-url")
-	if rekorURL == "" {
-		return nil, fmt.Errorf("rekor-url is required when mtc-batching-enabled is true")
+	monitoringURL := viper.GetString("mtc-monitoring-url")
+	if monitoringURL == "" {
+		return nil, fmt.Errorf("mtc-monitoring-url is required when mtc-batching-enabled is true")
 	}
 
-	subtreeSigners, err := batching.LoadSubtreeSigners(cfg)
+	commitmentURL := viper.GetString("mtc-commitment-url")
+	if commitmentURL == "" {
+		return nil, fmt.Errorf("mtc-commitment-url is required when mtc-batching-enabled is true")
+	}
+
+	subtreeSigners, err := rhbatching.LoadSubtreeSigners(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load subtree signers: %w", err)
 	}
@@ -496,17 +503,24 @@ func setupMTCBatching(cfg *config.FulcioConfig) (*batching.BatchManager, error) 
 		return nil, fmt.Errorf("no enabled subtree signers found in configuration")
 	}
 
-	rekorClient, err := batching.NewRekorClient(rekorURL)
+	var monitoringClient rhbatching.MonitoringLogClient
+	// KEV - this should really be agnostic
+	switch viper.GetString("mtc-monitoring-backend") {
+	case "tessera":
+		monitoringClient, err = rhbatching.NewTesseraMonitoringClient(monitoringURL)
+	default: // "rekorv1"
+		monitoringClient, err = rhbatching.NewRekorV1MonitoringClient(monitoringURL)
+	}
 	if err != nil {
-		return nil, fmt.Errorf("failed to create Rekor client: %w", err)
+		return nil, fmt.Errorf("failed to create monitoring log client: %w", err)
 	}
 
-	processor, err := batching.NewDefaultBatchProcessor(rekorClient, subtreeSigners)
+	commitmentClient, err := rhbatching.NewRekorV1CommitmentClient(commitmentURL)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create batch processor: %w", err)
+		return nil, fmt.Errorf("failed to create commitment log client: %w", err)
 	}
 
-	batchConfig := batching.NewConfig().
+	batchConfig := rhbatching.NewConfig().
 		WithBatchInterval(viper.GetDuration("mtc-batch-interval")).
 		WithBatchSizeThreshold(viper.GetInt("mtc-batch-size-threshold")).
 		WithMaxQueueSize(viper.GetInt("mtc-max-queue-size"))
@@ -515,15 +529,20 @@ func setupMTCBatching(cfg *config.FulcioConfig) (*batching.BatchManager, error) 
 		return nil, fmt.Errorf("invalid batch config: %w", err)
 	}
 
-	batchManager, err := batching.NewBatchManager(batchConfig, processor)
+	processor, err := rhbatching.NewDefaultBatchProcessor(monitoringClient, commitmentClient, subtreeSigners, batchConfig.MaxLeafBytes)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create batch processor: %w", err)
+	}
+
+	batchManager, err := rhbatching.NewBatchManager(batchConfig, processor)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create batch manager: %w", err)
 	}
 
 	batchManager.Start()
 
-	log.Logger.Infof("MTC batching enabled: interval=%v, threshold=%d, queue_size=%d, rekor_url=%s, signers=%d",
-		batchConfig.BatchInterval, batchConfig.BatchSizeThreshold, batchConfig.MaxQueueSize, rekorURL, len(subtreeSigners))
+	log.Logger.Infof("MTC batching enabled: interval=%v, threshold=%d, queue_size=%d, monitoring_url=%s, commitment_url=%s, signers=%d",
+		batchConfig.BatchInterval, batchConfig.BatchSizeThreshold, batchConfig.MaxQueueSize, monitoringURL, commitmentURL, len(subtreeSigners))
 
 	return batchManager, nil
 }
@@ -559,7 +578,7 @@ func StartDuplexServer(ctx context.Context, cfg *config.FulcioConfig, ctClient *
 		runtime.WithForwardResponseOption(setResponseCodeModifier),
 	)
 
-	batchManager, err := setupMTCBatching(cfg)
+	batchManager, err := setupRHMTCBatching(cfg)
 	if err != nil {
 		return fmt.Errorf("failed to setup MTC batching: %w", err)
 	}
@@ -567,13 +586,19 @@ func StartDuplexServer(ctx context.Context, cfg *config.FulcioConfig, ctClient *
 	var grpcCAServer server.GRPCCAServer
 	if hybridCA != nil {
 		log.Logger.Info("Using hybrid CA server with alternative signing key")
-		grpcCAServer = server.NewGRPCCAServerWithHybridAndBatching(ctClient, baseca, hybridCA, algorithmRegistry, ip, batchManager)
+		grpcCAServer = server.NewGRPCCAServerWithHybrid(ctClient, baseca, hybridCA, algorithmRegistry, ip)
 	} else {
-		grpcCAServer = server.NewGRPCCAServerWithBatching(ctClient, baseca, algorithmRegistry, ip, batchManager)
+		grpcCAServer = server.NewGRPCCAServer(ctClient, baseca, algorithmRegistry, ip)
 	}
 	protobuf.RegisterCAServer(d.Server, grpcCAServer)
 	if err := d.RegisterHandler(ctx, protobuf.RegisterCAHandlerFromEndpoint); err != nil {
 		return fmt.Errorf("registering grpc ca handler: %w", err)
+	}
+
+	rhMtcCAServer := server.NewGRPCRhMtcCAServer(batchManager, algorithmRegistry, ip)
+	protobuf.RegisterRhMtcCAServer(d.Server, rhMtcCAServer)
+	if err := d.RegisterHandler(ctx, protobuf.RegisterRhMtcCAHandlerFromEndpoint); err != nil {
+		return fmt.Errorf("registering rh mtc ca handler: %w", err)
 	}
 
 	// Legacy server

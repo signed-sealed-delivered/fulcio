@@ -14,7 +14,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package batching
+package rhbatching
 
 import (
 	"crypto/ecdsa"
@@ -61,8 +61,8 @@ func TestLoadSubtreeSignersWithMLDSA65(t *testing.T) {
 
 	signer := signers[0]
 	assert.Equal(t, "ML_DSA_65", signer.Algorithm())
-	assert.NotEmpty(t, signer.KeyHint())
-	assert.Len(t, signer.KeyHint(), 4)
+	assert.NotEmpty(t, signer.CosignerKey().Hint())
+	assert.Len(t, signer.CosignerKey().Hint(), 4)
 
 	pubKey, err := signer.PublicKey()
 	require.NoError(t, err)
@@ -77,7 +77,15 @@ func TestLoadSubtreeSignersWithMLDSA65(t *testing.T) {
 		testSubtreeRoot[j] = byte(j)
 		testLogID[j] = byte(j + 100)
 	}
-	signature, err := signer.SignSubtree(testSubtreeRoot, 100, testLogID)
+	signature, err := signer.SignSubtree(SubtreeSigningParams{
+		SubtreeRoot:        testSubtreeRoot,
+		Start:              0,
+		End:                100,
+		LogID:              testLogID,
+		MonitoringLogID:    make([]byte, 32),
+		MonitoringLogIndex: 0,
+		MonitoringLeafHash: make([]byte, 32),
+	})
 	require.NoError(t, err)
 	assert.NotEmpty(t, signature)
 	assert.Len(t, signature, pqcrypto.MLDSA65SignatureSize)
@@ -114,8 +122,8 @@ func TestLoadSubtreeSignersWithMLDSA87(t *testing.T) {
 
 	signer := signers[0]
 	assert.Equal(t, "ML_DSA_87", signer.Algorithm())
-	assert.NotEmpty(t, signer.KeyHint())
-	assert.Len(t, signer.KeyHint(), 4)
+	assert.NotEmpty(t, signer.CosignerKey().Hint())
+	assert.Len(t, signer.CosignerKey().Hint(), 4)
 
 	testSubtreeRoot := make([]byte, 32)
 	testLogID := make([]byte, 32)
@@ -123,7 +131,15 @@ func TestLoadSubtreeSignersWithMLDSA87(t *testing.T) {
 		testSubtreeRoot[j] = byte(j)
 		testLogID[j] = byte(j + 100)
 	}
-	signature, err := signer.SignSubtree(testSubtreeRoot, 100, testLogID)
+	signature, err := signer.SignSubtree(SubtreeSigningParams{
+		SubtreeRoot:        testSubtreeRoot,
+		Start:              0,
+		End:                100,
+		LogID:              testLogID,
+		MonitoringLogID:    make([]byte, 32),
+		MonitoringLogIndex: 0,
+		MonitoringLeafHash: make([]byte, 32),
+	})
 	require.NoError(t, err)
 	assert.NotEmpty(t, signature)
 	assert.Len(t, signature, pqcrypto.MLDSA87SignatureSize)
@@ -183,7 +199,7 @@ func TestLoadSubtreeSignersMixedClassicalAndPQ(t *testing.T) {
 	mldsaSigner := signers[1]
 	assert.Equal(t, "ML_DSA_65", mldsaSigner.Algorithm())
 
-	assert.NotEqual(t, ecdsaSigner.KeyHint(), mldsaSigner.KeyHint(),
+	assert.NotEqual(t, ecdsaSigner.CosignerKey().Hint(), mldsaSigner.CosignerKey().Hint(),
 		"ECDSA and ML-DSA signers should have different key hints")
 
 	testSubtreeRoot := make([]byte, 32)
@@ -193,11 +209,20 @@ func TestLoadSubtreeSignersMixedClassicalAndPQ(t *testing.T) {
 		testLogID[j] = byte(j + 100)
 	}
 
-	ecdsaSig, err := ecdsaSigner.SignSubtree(testSubtreeRoot, 100, testLogID)
+	pqTestParams := SubtreeSigningParams{
+		SubtreeRoot:        testSubtreeRoot,
+		Start:              0,
+		End:                100,
+		LogID:              testLogID,
+		MonitoringLogID:    make([]byte, 32),
+		MonitoringLogIndex: 0,
+		MonitoringLeafHash: make([]byte, 32),
+	}
+	ecdsaSig, err := ecdsaSigner.SignSubtree(pqTestParams)
 	require.NoError(t, err)
 	assert.NotEmpty(t, ecdsaSig)
 
-	mldsaSig, err := mldsaSigner.SignSubtree(testSubtreeRoot, 100, testLogID)
+	mldsaSig, err := mldsaSigner.SignSubtree(pqTestParams)
 	require.NoError(t, err)
 	assert.NotEmpty(t, mldsaSig)
 	assert.Len(t, mldsaSig, pqcrypto.MLDSA65SignatureSize)
@@ -259,7 +284,7 @@ func TestLoadSubtreeSignersMultiplePQKeys(t *testing.T) {
 	mldsa87Signer := signers[1]
 	assert.Equal(t, "ML_DSA_87", mldsa87Signer.Algorithm())
 
-	assert.NotEqual(t, mldsa65Signer.KeyHint(), mldsa87Signer.KeyHint(),
+	assert.NotEqual(t, mldsa65Signer.CosignerKey().Hint(), mldsa87Signer.CosignerKey().Hint(),
 		"ML-DSA-65 and ML-DSA-87 signers should have different key hints")
 
 	testSubtreeRoot := make([]byte, 32)
@@ -269,11 +294,20 @@ func TestLoadSubtreeSignersMultiplePQKeys(t *testing.T) {
 		testLogID[j] = byte(j + 100)
 	}
 
-	mldsa65Sig, err := mldsa65Signer.SignSubtree(testSubtreeRoot, 100, testLogID)
+	pq2TestParams := SubtreeSigningParams{
+		SubtreeRoot:        testSubtreeRoot,
+		Start:              0,
+		End:                100,
+		LogID:              testLogID,
+		MonitoringLogID:    make([]byte, 32),
+		MonitoringLogIndex: 0,
+		MonitoringLeafHash: make([]byte, 32),
+	}
+	mldsa65Sig, err := mldsa65Signer.SignSubtree(pq2TestParams)
 	require.NoError(t, err)
 	assert.Len(t, mldsa65Sig, pqcrypto.MLDSA65SignatureSize)
 
-	mldsa87Sig, err := mldsa87Signer.SignSubtree(testSubtreeRoot, 100, testLogID)
+	mldsa87Sig, err := mldsa87Signer.SignSubtree(pq2TestParams)
 	require.NoError(t, err)
 	assert.Len(t, mldsa87Sig, pqcrypto.MLDSA87SignatureSize)
 }
@@ -365,12 +399,21 @@ func TestHybridModeSigningScenario(t *testing.T) {
 	var algorithms []string
 	var keyHints [][]byte
 
+	loopParams := SubtreeSigningParams{
+		SubtreeRoot:        subtreeRoot,
+		Start:              0,
+		End:                treeSize,
+		LogID:              logID,
+		MonitoringLogID:    make([]byte, 32),
+		MonitoringLogIndex: 0,
+		MonitoringLeafHash: make([]byte, 32),
+	}
 	for _, signer := range signers {
-		sig, err := signer.SignSubtree(subtreeRoot, treeSize, logID)
+		sig, err := signer.SignSubtree(loopParams)
 		require.NoError(t, err)
 		signatures = append(signatures, sig)
 		algorithms = append(algorithms, signer.Algorithm())
-		keyHints = append(keyHints, signer.KeyHint())
+		keyHints = append(keyHints, signer.CosignerKey().Hint())
 	}
 
 	require.Len(t, signatures, 2)

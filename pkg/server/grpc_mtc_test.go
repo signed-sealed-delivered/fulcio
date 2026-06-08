@@ -23,8 +23,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sigstore/fulcio/pkg/batching"
 	fulciogrpc "github.com/sigstore/fulcio/pkg/generated/protobuf"
+	"github.com/sigstore/fulcio/pkg/rhbatching"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -41,32 +41,34 @@ func (m *mockPrincipal) Embed(ctx context.Context, cert *x509.Certificate) error
 	return nil
 }
 
-func newTestSubtreeSigner() (*batching.SubtreeSignerImpl, error) {
+func newTestSubtreeSigner() (*rhbatching.SubtreeSignerImpl, error) {
 	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
 	}
-
-	return batching.NewSubtreeSigner(privateKey)
+	return rhbatching.NewSubtreeSigner(privateKey)
 }
 
-// TestGRPCServer_MTCBatching_Basic tests that the batch manager is properly wired
-// into the gRPC server and can process requests.
-func TestGRPCServer_MTCBatching_Basic(t *testing.T) {
-	config := batching.NewConfig().
+// TestRhMtcCAServer_Basic tests that the batch manager is properly wired into
+// the RH MTC CA server and can process requests.
+func TestRhMtcCAServer_Basic(t *testing.T) {
+	config := rhbatching.NewConfig().
 		WithBatchInterval(50 * time.Millisecond).
 		WithBatchSizeThreshold(10)
 
 	signer, err := newTestSubtreeSigner()
 	require.NoError(t, err)
 
-	processor, err := batching.NewDefaultBatchProcessor(
-		batching.NewMockRekorClient(),
-		[]batching.SubtreeSigner{signer},
+	mc := rhbatching.NewMockMonitoringClient()
+	cc := rhbatching.NewMockCommitmentClient()
+	processor, err := rhbatching.NewDefaultBatchProcessor(
+		mc, cc,
+		[]rhbatching.SubtreeSigner{signer},
+		config.MaxLeafBytes,
 	)
 	require.NoError(t, err)
 
-	batchManager, err := batching.NewBatchManager(config, processor)
+	batchManager, err := rhbatching.NewBatchManager(config, processor)
 	require.NoError(t, err)
 
 	batchManager.Start()
@@ -74,7 +76,7 @@ func TestGRPCServer_MTCBatching_Basic(t *testing.T) {
 		require.NoError(t, batchManager.Stop())
 	}()
 
-	server := &grpcaCAServer{
+	server := &grpcRhMtcCAServer{
 		batchManager: batchManager,
 	}
 
@@ -87,47 +89,43 @@ func TestGRPCServer_MTCBatching_Basic(t *testing.T) {
 	defer cancel()
 
 	start := time.Now()
-	resp, err := server.createMTCCertificate(ctx, principal, privateKey.Public())
+	cert, err := server.submitMTCRequest(ctx, principal, privateKey.Public())
 	elapsed := time.Since(start)
 
 	require.NoError(t, err)
-	require.NotNil(t, resp)
-
-	assert.NotNil(t, resp.GetMtcCertificate(), "Expected MTC certificate")
+	require.NotNil(t, cert)
 
 	assert.GreaterOrEqual(t, elapsed, 50*time.Millisecond, "Should wait for batch timer")
 	t.Logf("Certificate issued in %v (includes ~50ms batch wait)", elapsed)
 
-	mtcCert := resp.GetMtcCertificate()
-	require.NotNil(t, mtcCert.TbsCertificateLogEntry)
-	require.NotNil(t, mtcCert.MtcProof)
-
-	tbs := mtcCert.TbsCertificateLogEntry
-	assert.Equal(t, "test@example.com", tbs.Subject)
-	assert.NotEmpty(t, tbs.PubKeyHash, "Public key hash should be present")
-
-	proof := mtcCert.MtcProof
-	assert.NotNil(t, proof.InclusionProof, "Should have inclusion proof")
-	assert.NotEmpty(t, proof.SubtreeSignatures, "Should have subtree signatures")
+	require.NotNil(t, cert.TbsCertificateLogEntry)
+	require.NotNil(t, cert.MtcProof)
+	assert.Equal(t, "test@example.com", cert.TbsCertificateLogEntry.Subject)
+	assert.NotEmpty(t, cert.TbsCertificateLogEntry.PubKeyHash)
+	assert.NotNil(t, cert.MtcProof.GetBatchProof().GetCertificateInclusionProof())
+	assert.NotEmpty(t, cert.MtcProof.GetBatchProof().GetSubtreeSignatures())
 }
 
-// TestGRPCServer_MTCBatching_ThresholdTrigger tests that multiple concurrent
-// requests trigger the batch size threshold.
-func TestGRPCServer_MTCBatching_ThresholdTrigger(t *testing.T) {
-	config := batching.NewConfig().
-		WithBatchInterval(10 * time.Second). // Long interval to force threshold trigger
+// TestRhMtcCAServer_ThresholdTrigger tests that multiple concurrent requests
+// trigger the batch size threshold.
+func TestRhMtcCAServer_ThresholdTrigger(t *testing.T) {
+	config := rhbatching.NewConfig().
+		WithBatchInterval(10 * time.Second).
 		WithBatchSizeThreshold(3)
 
 	signer, err := newTestSubtreeSigner()
 	require.NoError(t, err)
 
-	processor, err := batching.NewDefaultBatchProcessor(
-		batching.NewMockRekorClient(),
-		[]batching.SubtreeSigner{signer},
+	mc := rhbatching.NewMockMonitoringClient()
+	cc := rhbatching.NewMockCommitmentClient()
+	processor, err := rhbatching.NewDefaultBatchProcessor(
+		mc, cc,
+		[]rhbatching.SubtreeSigner{signer},
+		config.MaxLeafBytes,
 	)
 	require.NoError(t, err)
 
-	batchManager, err := batching.NewBatchManager(config, processor)
+	batchManager, err := rhbatching.NewBatchManager(config, processor)
 	require.NoError(t, err)
 
 	batchManager.Start()
@@ -135,12 +133,12 @@ func TestGRPCServer_MTCBatching_ThresholdTrigger(t *testing.T) {
 		require.NoError(t, batchManager.Stop())
 	}()
 
-	server := &grpcaCAServer{
+	server := &grpcRhMtcCAServer{
 		batchManager: batchManager,
 	}
 
 	type result struct {
-		resp    *fulciogrpc.SigningCertificate
+		cert    *fulciogrpc.RhMtcCertificate
 		err     error
 		elapsed time.Duration
 	}
@@ -153,25 +151,20 @@ func TestGRPCServer_MTCBatching_ThresholdTrigger(t *testing.T) {
 				results <- result{err: err}
 				return
 			}
-
 			principal := &mockPrincipal{name: "test@example.com"}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 
 			start := time.Now()
-			resp, err := server.createMTCCertificate(ctx, principal, privateKey.Public())
-			elapsed := time.Since(start)
-
-			results <- result{resp: resp, err: err, elapsed: elapsed}
+			cert, err := server.submitMTCRequest(ctx, principal, privateKey.Public())
+			results <- result{cert: cert, err: err, elapsed: time.Since(start)}
 		}()
 	}
 
 	for i := 0; i < 3; i++ {
 		res := <-results
 		require.NoError(t, res.err, "Request %d should succeed", i+1)
-		require.NotNil(t, res.resp)
-		assert.NotNil(t, res.resp.GetMtcCertificate(), "Request %d should have MTC certificate", i+1)
-
+		require.NotNil(t, res.cert, "Request %d should have MTC certificate", i+1)
 		assert.Less(t, res.elapsed, 1*time.Second, "Should complete faster than timer interval")
 		t.Logf("Request %d completed in %v (threshold triggered)", i+1, res.elapsed)
 	}

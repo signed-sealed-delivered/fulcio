@@ -28,7 +28,7 @@ import (
 	"path"
 	"time"
 
-	certificatev1 "github.com/sigstore/protobuf-specs/gen/pb-go/certificate/v1"
+	rhmtcv1 "github.com/sigstore/protobuf-specs/gen/pb-go/rh/mtc/v1"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -40,7 +40,7 @@ type CertificateResponse struct {
 
 // MTCCertificateResponse represents an MTC (Merkle Tree Certificate) response from Fulcio.
 type MTCCertificateResponse struct {
-	MTCCertificate *certificatev1.MTCCertificate
+	RhMTCCertificate *rhmtcv1.MTCCertificate
 }
 
 type RootResponse struct {
@@ -79,11 +79,11 @@ type CertificateMode string
 const (
 	// CertificateModeTraditional requests a traditional X.509 certificate.
 	CertificateModeTraditional CertificateMode = ""
-	// CertificateModeMTC requests an MTC (Merkle Tree Certificate).
-	CertificateModeMTC CertificateMode = "mtc"
-	// CertificateModeHybrid requests an ITU-T X.509 (2019) hybrid certificate
+	// CertificateModeRHMTC requests an MTC (Merkle Tree Certificate).
+	CertificateModeRHMTC CertificateMode = "rhmtc"
+	// CertificateModeRHHybrid requests an ITU-T X.509 (2019) hybrid certificate
 	// with both classical and alternative signatures.
-	CertificateModeHybrid CertificateMode = "hybrid"
+	CertificateModeRHHybrid CertificateMode = "rhhybrid"
 )
 
 // LegacyClient is the interface for accessing the Fulcio API.
@@ -91,10 +91,6 @@ type LegacyClient interface {
 	// SigningCert sends the provided CertificateRequest to the /api/v1/signingCert
 	// endpoint of a Fulcio API, authenticated with the provided bearer token.
 	SigningCert(cr CertificateRequest, token string) (*CertificateResponse, error)
-	// SigningCertWithOptions sends a certificate request with optional MTC mode.
-	// Returns either *CertificateResponse or *MTCCertificateResponse based on mode.
-	// KEV - I assume this is no longer needed
-	SigningCertWithOptions(cr CertificateRequest, token string, useMTC bool) (interface{}, error)
 	// SigningCertWithMode sends a certificate request with the specified mode.
 	// Returns *CertificateResponse for traditional/hybrid, *MTCCertificateResponse for MTC.
 	SigningCertWithMode(cr CertificateRequest, token string, mode CertificateMode) (interface{}, error)
@@ -194,13 +190,13 @@ func parseTraditionalCertificate(resp *http.Response, body []byte) (*Certificate
 
 // parseMTCCertificate parses an MTC certificate response
 func parseMTCCertificate(body []byte) (*MTCCertificateResponse, error) {
-	var mtcCert certificatev1.MTCCertificate
-	if err := protojson.Unmarshal(body, &mtcCert); err != nil {
+	var rhMtcCert rhmtcv1.MTCCertificate
+	if err := protojson.Unmarshal(body, &rhMtcCert); err != nil {
 		return nil, fmt.Errorf("unmarshal MTC certificate: %w", err)
 	}
 
 	return &MTCCertificateResponse{
-		MTCCertificate: &mtcCert,
+		RhMTCCertificate: &rhMtcCert,
 	}, nil
 }
 
@@ -216,19 +212,10 @@ func (c *client) SigningCert(cr CertificateRequest, token string) (*CertificateR
 	return nil, fmt.Errorf("unexpected certificate response type %T", response)
 }
 
-// SigningCertWithOptions implements LegacyClient (deprecated, use SigningCertWithMode)
-func (c *client) SigningCertWithOptions(cr CertificateRequest, token string, useMTC bool) (any, error) {
-	mode := CertificateModeTraditional
-	if useMTC {
-		mode = CertificateModeMTC
-	}
-	return c.SigningCertWithMode(cr, token, mode)
-}
-
 // SigningCertWithMode implements LegacyClient
 func (c *client) SigningCertWithMode(cr CertificateRequest, token string, mode CertificateMode) (any, error) {
 	var endpoint url.URL
-	if mode == CertificateModeMTC {
+	if mode == CertificateModeRHMTC {
 		endpoint = *c.baseURL
 		endpoint.Path = path.Join(endpoint.Path, signingCertPathV2)
 	} else {
@@ -247,7 +234,7 @@ func (c *client) SigningCertWithMode(cr CertificateRequest, token string, mode C
 		return nil, err
 	}
 
-	if mode == CertificateModeMTC {
+	if mode == CertificateModeRHMTC {
 		return parseMTCCertificate(body)
 	}
 

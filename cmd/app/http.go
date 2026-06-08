@@ -95,6 +95,10 @@ func createHTTPServer(ctx context.Context, serverEndpoint string, grpcServer, le
 		log.Logger.Fatal(err)
 	}
 
+	if err := gw.RegisterRhMtcCAHandlerFromEndpoint(ctx, mux, grpcServerEndpoint, opts); err != nil {
+		log.Logger.Fatal(err)
+	}
+
 	if legacyGRPCServer != nil {
 		endpoint := fmt.Sprintf("unix:%v", legacyGRPCServer.grpcServerEndpoint)
 		// we are connecting over a unix domain socket, therefore we won't ever need TLS

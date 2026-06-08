@@ -12,13 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package batching
+package rhbatching
 
 import (
 	"crypto"
 	"fmt"
 
-	"github.com/sigstore/sigstore-go/pkg/mtc"
+	"github.com/sigstore/sigstore-go/pkg/rhmtc"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/sigstore/sigstore/pkg/signature"
 )
@@ -28,11 +28,11 @@ type SubtreeSignerImpl struct {
 	signer       crypto.Signer
 	publicKey    crypto.PublicKey
 	algorithm    string
-	keyHint      []byte
+	cosignerKey  *cryptoutils.RHKeyIdentity
 	hashFunction crypto.Hash
 }
 
-// NewSubtreeSigner creates a new signer from any crypto.Signer.
+// NewSubtreeSigner creates a new SubtreeSigner from any crypto.Signer.
 func NewSubtreeSigner(signer crypto.Signer) (*SubtreeSignerImpl, error) {
 	if signer == nil {
 		return nil, fmt.Errorf("signer cannot be nil")
@@ -50,58 +50,67 @@ func NewSubtreeSigner(signer crypto.Signer) (*SubtreeSignerImpl, error) {
 	algorithm := algorithmDetails.GetSignatureAlgorithm().String()
 	hashFunction := algorithmDetails.GetHashType()
 
-	keyHint, err := cryptoutils.ComputeKeyHintBytes(publicKey)
+	cosignerKey, err := cryptoutils.NewRHKeyIdentity(publicKey)
 	if err != nil {
-		return nil, fmt.Errorf("failed to compute key hint: %w", err)
+		return nil, fmt.Errorf("failed to compute cosigner key: %w", err)
 	}
 
 	return &SubtreeSignerImpl{
 		signer:       signer,
 		publicKey:    publicKey,
 		algorithm:    algorithm,
-		keyHint:      keyHint,
+		cosignerKey:  cosignerKey,
 		hashFunction: hashFunction,
 	}, nil
 }
 
-// SignSubtree signs a subtree root hash.
-func (s *SubtreeSignerImpl) SignSubtree(subtreeRoot []byte, treeSize int64, logID []byte) ([]byte, error) {
-	message, err := mtc.ConstructSubtreeMessage(subtreeRoot, treeSize, logID)
+// SignSubtree constructs the 200-byte MTCSubtreeSignatureInput (including
+// monitoring binding fields) and signs it.
+func (s *SubtreeSignerImpl) SignSubtree(params SubtreeSigningParams) ([]byte, error) {
+	message, err := rhmtc.ConstructSubtreeMessage(
+		params.SubtreeRoot, params.Start, params.End,
+		s.cosignerKey.ID(), params.LogID,
+		params.MonitoringLogID, params.MonitoringLogIndex, params.MonitoringLeafHash,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to construct subtree message: %w", err)
 	}
 
+	var toSign []byte
+	var opts crypto.SignerOpts
 	if s.hashFunction == crypto.Hash(0) {
-		signature, err := s.signer.Sign(nil, message, crypto.Hash(0))
-		if err != nil {
-			return nil, fmt.Errorf("signing failed: %w", err)
-		}
-		return signature, nil
+		toSign = message
+		opts = crypto.Hash(0)
 	} else {
-		hasher := s.hashFunction.New()
-		hasher.Write(message)
-		digest := hasher.Sum(nil)
-
-		signature, err := s.signer.Sign(nil, digest, s.hashFunction)
-		if err != nil {
-			return nil, fmt.Errorf("signing failed: %w", err)
-		}
-
-		return signature, nil
+		h := s.hashFunction.New()
+		h.Write(message)
+		toSign = h.Sum(nil)
+		opts = s.hashFunction
 	}
+
+	sig, err := s.signer.Sign(nil, toSign, opts)
+	if err != nil {
+		return nil, fmt.Errorf("signing failed: %w", err)
+	}
+	return sig, nil
 }
 
-// PublicKey returns the public key.
+// HashFunction returns the native hash function for this signer's algorithm.
+func (s *SubtreeSignerImpl) HashFunction() crypto.Hash {
+	return s.hashFunction
+}
+
+// PublicKey returns the cosigner's public key.
 func (s *SubtreeSignerImpl) PublicKey() (crypto.PublicKey, error) {
 	return s.publicKey, nil
 }
 
-// Algorithm returns the algorithm identifier.
+// Algorithm returns the algorithm identifier string.
 func (s *SubtreeSignerImpl) Algorithm() string {
 	return s.algorithm
 }
 
-// KeyHint returns the first 4 bytes of SHA-256(public key).
-func (s *SubtreeSignerImpl) KeyHint() []byte {
-	return s.keyHint
+// CosignerKey returns the key identity providing cosigner_id and key_hint.
+func (s *SubtreeSignerImpl) CosignerKey() *cryptoutils.RHKeyIdentity {
+	return s.cosignerKey
 }

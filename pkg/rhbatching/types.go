@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package batching
+package rhbatching
 
 import (
 	"crypto"
@@ -36,17 +36,9 @@ type BatchRequest struct {
 // BatchResponse contains either a successful MTCCertificate or an error.
 type BatchResponse struct {
 	// Certificate is the generated MTC certificate with proof material
-	Certificate *protobuf.MTCCertificate
+	Certificate *protobuf.RhMtcCertificate
 
 	// Error contains any error that occurred during batch processing
 	Error error
 }
 
-// RekorEntry contains all data from a Rekor log entry.
-type RekorEntry struct {
-	// InclusionProof is the Merkle inclusion proof
-	InclusionProof *protobuf.InclusionProof
-
-	// IntegratedTime is the Unix timestamp when the entry was added to Rekor
-	IntegratedTime int64
-}

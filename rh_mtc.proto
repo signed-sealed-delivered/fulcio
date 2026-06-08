@@ -1,0 +1,225 @@
+// Copyright 2025 The Sigstore Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// RH-specific MTC (Merkle Tree Certificate) types for the Fulcio gRPC API.
+// These are Red Hat extensions not yet in upstream sigstore/fulcio.
+// All type names are prefixed with RhMtc to distinguish them from any future
+// upstream additions.
+//
+// Field numbers for these types start from 1 (within each message) since each
+// message is self-contained. The RH-specific field in SigningCertificate uses
+// field 1000 (see fulcio.proto).
+
+syntax = "proto3";
+package dev.sigstore.fulcio.v2;
+
+import "google/api/field_behavior.proto";
+
+option go_package = "github.com/sigstore/fulcio/pkg/generated/protobuf";
+option java_package = "dev.sigstore.fulcio.v2";
+option java_multiple_files = true;
+option java_outer_classname = "RhMtcProto";
+
+// RhMtcExtension represents a certificate extension for OIDC claims and metadata.
+message RhMtcExtension {
+    string oid   = 1 [(google.api.field_behavior) = REQUIRED];
+    bytes  value = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// RhMtcTBSCertificateLogEntry is the compact certificate format for MTC batching.
+// Field layout aligns with the IETF draft-ietf-plants-merkle-tree-certs
+// TBSCertificateLogEntry structure.
+message RhMtcTBSCertificateLogEntry {
+    string subject = 1 [(google.api.field_behavior) = REQUIRED];
+    repeated RhMtcExtension extensions = 2;
+    // SHA-256 hash of the SubjectPublicKeyInfo (PKIX/DER-encoded) public key.
+    bytes pub_key_hash = 3 [(google.api.field_behavior) = REQUIRED];
+    int64 not_before  = 4 [(google.api.field_behavior) = REQUIRED];
+    int64 not_after   = 5 [(google.api.field_behavior) = REQUIRED];
+    // Identifies the Fulcio CA that issued this certificate batch.
+    // Computed as SHA-256(DER-encoded public key) of the CA's first configured
+    // subtree signing key. Corresponds to the `issuer` field in the IETF MTC draft.
+    bytes issuer = 6 [(google.api.field_behavior) = REQUIRED];
+    // DER-encoded OID for the subject's public key algorithm.
+    // Corresponds to subject_public_key_algorithm in the IETF MTC draft.
+    bytes subject_public_key_algorithm = 7 [(google.api.field_behavior) = REQUIRED];
+}
+
+// RhMtcSubtreeSignature is a signature over a Merkle subtree root.
+// The signed message follows the IETF MTCSubtreeSignatureInput format:
+//   "mtc-subtree/v1\n\0" || cosigner_id || log_id || start || end || hash
+message RhMtcSubtreeSignature {
+    string algorithm   = 1 [(google.api.field_behavior) = REQUIRED];
+    bytes  signature   = 2 [(google.api.field_behavior) = REQUIRED];
+    bytes  subtree_root = 3 [(google.api.field_behavior) = REQUIRED];
+    // Number of leaf nodes (equal to end - start for full-batch subtrees).
+    int64  tree_size   = 4 [(google.api.field_behavior) = REQUIRED];
+    string key_hint    = 5;
+    // Start index (inclusive) of the subtree range [start, end).
+    int64  start       = 6 [(google.api.field_behavior) = REQUIRED];
+    // End index (exclusive) of the subtree range [start, end).
+    int64  end         = 7 [(google.api.field_behavior) = REQUIRED];
+}
+
+// RhMtcCheckpoint is the signed log checkpoint from Rekor.
+message RhMtcCheckpoint {
+    string envelope = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// RhMtcAdditionalSignedEntryTimestamp pairs a signed entry timestamp with the
+// log ID of the signer that produced it, for hybrid-mode transparency logs.
+message RhMtcAdditionalSignedEntryTimestamp {
+    // Hex-encoded SHA-256 hash of the DER-encoded public key of the signing log.
+    string log_id                 = 1 [(google.api.field_behavior) = REQUIRED];
+    bytes  signed_entry_timestamp = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// RhMtcInclusionPromise is the signed entry timestamp from Rekor.
+// This is Rekor's signature over (body, log_index, log_id, integrated_time).
+message RhMtcInclusionPromise {
+    bytes signed_entry_timestamp = 1 [(google.api.field_behavior) = REQUIRED];
+    // Additional signed entry timestamps from hybrid-mode transparency logs.
+    repeated RhMtcAdditionalSignedEntryTimestamp additional_signed_entry_timestamps = 2;
+}
+
+// RhMtcInclusionProof shows entry inclusion in the Rekor transparency log.
+message RhMtcInclusionProof {
+    int64         log_index  = 1 [(google.api.field_behavior) = REQUIRED];
+    bytes         root_hash  = 2 [(google.api.field_behavior) = REQUIRED];
+    int64         tree_size  = 3 [(google.api.field_behavior) = REQUIRED];
+    repeated bytes hashes    = 4 [(google.api.field_behavior) = REQUIRED];
+    // Checkpoint is the signed tree head that is atomically consistent with
+    // root_hash and tree_size.
+    RhMtcCheckpoint checkpoint = 5 [(google.api.field_behavior) = REQUIRED];
+}
+
+// RhMtcCertificateInclusionProof proves that a specific certificate is included
+// in a Fulcio batch by providing the Merkle path from the certificate's leaf
+// hash to the batch's subtree root.
+message RhMtcCertificateInclusionProof {
+    // The index of this certificate within the batch (0-based).
+    int64          leaf_index = 1 [(google.api.field_behavior) = REQUIRED];
+    repeated bytes hashes     = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// RhMtcBatchProof contains the Fulcio batch-specific proof material.
+//
+// Verification steps 1-3:
+//  1. ComputeLeafHash(tbs_certificate_log_entry) -- produces this certificate's leaf hash
+//  2. VerifyCertificateInclusionProof(leaf_hash, certificate_inclusion_proof) -- produces subtree_root
+//  3. VerifySubtreeSignatures(subtree_root, subtree_signatures) -- Fulcio signed this batch
+message RhMtcBatchProof {
+    // Proof that this certificate is included in the Fulcio batch.
+    RhMtcCertificateInclusionProof certificate_inclusion_proof = 1 [(google.api.field_behavior) = REQUIRED];
+
+    // One or more signatures over the Fulcio batch subtree root.
+    // Also present in the rhmtccommitment Rekor entry so clients can
+    // reconstruct the entry JSON to independently compute leaf_hash.
+    // At least one MUST verify against a trusted MTC signing authority.
+    repeated RhMtcSubtreeSignature subtree_signatures = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// RhMtcLogProof contains the rekor-tiles transparency log proof material.
+//
+// Verification steps 4-6:
+//  4. leaf_hash = SHA-256(0x00 || batch_bytes)
+//  5. VerifyInclusionProof(leaf_hash, inclusion_hashes, root_hash) -- proves batch is in the log
+//  6. VerifyCheckpoint(checkpoint, root_hash) -- a trusted cosigner signed this tree state
+message RhMtcLogProof {
+    // Index of the rhmtcbatch entry in the rekor-tiles transparency log.
+    int64 log_index = 1 [(google.api.field_behavior) = REQUIRED];
+
+    // Identifier of the transparency log: SHA-256(DER-encoded primary signer public key).
+    bytes log_id = 2 [(google.api.field_behavior) = REQUIRED];
+
+    // RFC 6962 Merkle inclusion proof hashes from the batch leaf to the root.
+    repeated bytes inclusion_hashes = 3 [(google.api.field_behavior) = REQUIRED];
+
+    // The Merkle tree root hash at time of inclusion, from the signed checkpoint.
+    bytes root_hash = 4 [(google.api.field_behavior) = REQUIRED];
+
+    // The log tree size at time of inclusion.
+    int64 tree_size = 5 [(google.api.field_behavior) = REQUIRED];
+
+    // The multi-signature signed-note checkpoint from the rekor-tiles log.
+    // May carry both classical (ECDSA) and post-quantum (ML-DSA) signatures.
+    RhMtcCheckpoint checkpoint = 6 [(google.api.field_behavior) = REQUIRED];
+
+    // RFC 6962 leaf hash of the rhmtcbatch entry: SHA-256(0x00 || batch_bytes).
+    bytes leaf_hash = 7 [(google.api.field_behavior) = REQUIRED];
+
+    // The UNIX timestamp when the commitment entry was integrated into the log.
+    // Required to reconstruct and verify the Signed Entry Timestamp (SET).
+    int64 integrated_time = 8;
+
+    // Signed Entry Timestamps (SETs) from Rekor v1, present when the transparency
+    // log issues SETs synchronously (Rekor v1 hybrid mode). Absent for rekor-tiles.
+    RhMtcInclusionPromise inclusion_promise = 9;
+}
+
+// RhMtcMonitoringRef identifies the rhmtcmonitoring entry in the monitoring log.
+// The log_index, log_id, and leaf_hash are included verbatim in the SubtreeSignature
+// signed message, cryptographically binding each subtree signature to this entry.
+message RhMtcMonitoringRef {
+    // Log index of the rhmtcmonitoring entry.
+    int64 log_index = 1 [(google.api.field_behavior) = REQUIRED];
+
+    // Identifier of the monitoring log.
+    bytes log_id = 2 [(google.api.field_behavior) = REQUIRED];
+
+    // Origin string of the monitoring log (first line of its checkpoint).
+    string log_origin = 3;
+
+    // RFC 6962 leaf hash of the rhmtcmonitoring entry: SHA-256(0x00 || batch_bytes).
+    bytes leaf_hash = 4 [(google.api.field_behavior) = REQUIRED];
+}
+
+// RhMtcProof contains all verification material for a Merkle Tree Certificate.
+message RhMtcProof {
+    // Fulcio batch proof: certificate position and subtree signatures.
+    RhMtcBatchProof batch_proof = 1 [(google.api.field_behavior) = REQUIRED];
+
+    // Transparency log proof: inclusion proof and checkpoint from the commitment log.
+    RhMtcLogProof log_proof = 2 [(google.api.field_behavior) = REQUIRED];
+
+    // Reference to the monitoring log entry that contains the full TBS batch data.
+    RhMtcMonitoringRef monitoring_ref = 3 [(google.api.field_behavior) = REQUIRED];
+}
+
+// RhMtcCertificate is a Merkle Tree Certificate containing a compact
+// certificate and all verification material.
+message RhMtcCertificate {
+    RhMtcTBSCertificateLogEntry tbs_certificate_log_entry = 1 [(google.api.field_behavior) = REQUIRED];
+    RhMtcProof                  mtc_proof                 = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// GetRhMtcPublicKeysRequest is the request message for GetRhMtcPublicKeys.
+message GetRhMtcPublicKeysRequest {}
+
+// RhMtcPublicKeys contains the MTC signing public keys for this Fulcio instance.
+message RhMtcPublicKeys {
+    // The public keys used to sign MTC subtree roots.
+    // Clients MUST trust at least one of these keys to verify MTC certificates.
+    repeated RhMtcPublicKey public_keys = 1;
+}
+
+// RhMtcPublicKey is a single MTC signing public key with metadata.
+message RhMtcPublicKey {
+    // PEM-encoded PKIX public key.
+    string public_key_pem = 1;
+    // Signature algorithm used with this key.
+    string algorithm = 2;
+    // Key hint: hex-encoded first 4 bytes of SHA-256(DER-encoded public key).
+    string key_hint = 3;
+}

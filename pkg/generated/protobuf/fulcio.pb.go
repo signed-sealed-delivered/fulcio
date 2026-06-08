@@ -376,7 +376,6 @@ type SigningCertificate struct {
 	//
 	//	*SigningCertificate_SignedCertificateDetachedSct
 	//	*SigningCertificate_SignedCertificateEmbeddedSct
-	//	*SigningCertificate_MtcCertificate
 	Certificate   isSigningCertificate_Certificate `protobuf_oneof:"certificate"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -437,15 +436,6 @@ func (x *SigningCertificate) GetSignedCertificateEmbeddedSct() *SigningCertifica
 	return nil
 }
 
-func (x *SigningCertificate) GetMtcCertificate() *MTCCertificate {
-	if x != nil {
-		if x, ok := x.Certificate.(*SigningCertificate_MtcCertificate); ok {
-			return x.MtcCertificate
-		}
-	}
-	return nil
-}
-
 type isSigningCertificate_Certificate interface {
 	isSigningCertificate_Certificate()
 }
@@ -458,15 +448,9 @@ type SigningCertificate_SignedCertificateEmbeddedSct struct {
 	SignedCertificateEmbeddedSct *SigningCertificateEmbeddedSCT `protobuf:"bytes,2,opt,name=signed_certificate_embedded_sct,json=signedCertificateEmbeddedSct,proto3,oneof"`
 }
 
-type SigningCertificate_MtcCertificate struct {
-	MtcCertificate *MTCCertificate `protobuf:"bytes,3,opt,name=mtc_certificate,json=mtcCertificate,proto3,oneof"`
-}
-
 func (*SigningCertificate_SignedCertificateDetachedSct) isSigningCertificate_Certificate() {}
 
 func (*SigningCertificate_SignedCertificateEmbeddedSct) isSigningCertificate_Certificate() {}
-
-func (*SigningCertificate_MtcCertificate) isSigningCertificate_Certificate() {}
 
 // (-- api-linter: core::0142::time-field-type=disabled
 //
@@ -585,693 +569,6 @@ func (x *SigningCertificateEmbeddedSCT) GetChain() *CertificateChain {
 	return nil
 }
 
-// Extension represents a certificate extension for OIDC claims and metadata.
-type Extension struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Oid           string                 `protobuf:"bytes,1,opt,name=oid,proto3" json:"oid,omitempty"`
-	Value         []byte                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Extension) Reset() {
-	*x = Extension{}
-	mi := &file_fulcio_proto_msgTypes[7]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Extension) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Extension) ProtoMessage() {}
-
-func (x *Extension) ProtoReflect() protoreflect.Message {
-	mi := &file_fulcio_proto_msgTypes[7]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Extension.ProtoReflect.Descriptor instead.
-func (*Extension) Descriptor() ([]byte, []int) {
-	return file_fulcio_proto_rawDescGZIP(), []int{7}
-}
-
-func (x *Extension) GetOid() string {
-	if x != nil {
-		return x.Oid
-	}
-	return ""
-}
-
-func (x *Extension) GetValue() []byte {
-	if x != nil {
-		return x.Value
-	}
-	return nil
-}
-
-// TBSCertificateLogEntry is the compact certificate format for MTC batching.
-type TBSCertificateLogEntry struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Subject       string                 `protobuf:"bytes,1,opt,name=subject,proto3" json:"subject,omitempty"`
-	Extensions    []*Extension           `protobuf:"bytes,2,rep,name=extensions,proto3" json:"extensions,omitempty"`
-	PubKeyHash    []byte                 `protobuf:"bytes,3,opt,name=pub_key_hash,json=pubKeyHash,proto3" json:"pub_key_hash,omitempty"`
-	NotBefore     int64                  `protobuf:"varint,4,opt,name=not_before,json=notBefore,proto3" json:"not_before,omitempty"`
-	NotAfter      int64                  `protobuf:"varint,5,opt,name=not_after,json=notAfter,proto3" json:"not_after,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *TBSCertificateLogEntry) Reset() {
-	*x = TBSCertificateLogEntry{}
-	mi := &file_fulcio_proto_msgTypes[8]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *TBSCertificateLogEntry) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*TBSCertificateLogEntry) ProtoMessage() {}
-
-func (x *TBSCertificateLogEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_fulcio_proto_msgTypes[8]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use TBSCertificateLogEntry.ProtoReflect.Descriptor instead.
-func (*TBSCertificateLogEntry) Descriptor() ([]byte, []int) {
-	return file_fulcio_proto_rawDescGZIP(), []int{8}
-}
-
-func (x *TBSCertificateLogEntry) GetSubject() string {
-	if x != nil {
-		return x.Subject
-	}
-	return ""
-}
-
-func (x *TBSCertificateLogEntry) GetExtensions() []*Extension {
-	if x != nil {
-		return x.Extensions
-	}
-	return nil
-}
-
-func (x *TBSCertificateLogEntry) GetPubKeyHash() []byte {
-	if x != nil {
-		return x.PubKeyHash
-	}
-	return nil
-}
-
-func (x *TBSCertificateLogEntry) GetNotBefore() int64 {
-	if x != nil {
-		return x.NotBefore
-	}
-	return 0
-}
-
-func (x *TBSCertificateLogEntry) GetNotAfter() int64 {
-	if x != nil {
-		return x.NotAfter
-	}
-	return 0
-}
-
-// SubtreeSignature is a signature over a Merkle subtree root.
-type SubtreeSignature struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Algorithm     string                 `protobuf:"bytes,1,opt,name=algorithm,proto3" json:"algorithm,omitempty"`
-	Signature     []byte                 `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
-	SubtreeRoot   []byte                 `protobuf:"bytes,3,opt,name=subtree_root,json=subtreeRoot,proto3" json:"subtree_root,omitempty"`
-	TreeSize      int64                  `protobuf:"varint,4,opt,name=tree_size,json=treeSize,proto3" json:"tree_size,omitempty"`
-	KeyHint       string                 `protobuf:"bytes,5,opt,name=key_hint,json=keyHint,proto3" json:"key_hint,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SubtreeSignature) Reset() {
-	*x = SubtreeSignature{}
-	mi := &file_fulcio_proto_msgTypes[9]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SubtreeSignature) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SubtreeSignature) ProtoMessage() {}
-
-func (x *SubtreeSignature) ProtoReflect() protoreflect.Message {
-	mi := &file_fulcio_proto_msgTypes[9]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SubtreeSignature.ProtoReflect.Descriptor instead.
-func (*SubtreeSignature) Descriptor() ([]byte, []int) {
-	return file_fulcio_proto_rawDescGZIP(), []int{9}
-}
-
-func (x *SubtreeSignature) GetAlgorithm() string {
-	if x != nil {
-		return x.Algorithm
-	}
-	return ""
-}
-
-func (x *SubtreeSignature) GetSignature() []byte {
-	if x != nil {
-		return x.Signature
-	}
-	return nil
-}
-
-func (x *SubtreeSignature) GetSubtreeRoot() []byte {
-	if x != nil {
-		return x.SubtreeRoot
-	}
-	return nil
-}
-
-func (x *SubtreeSignature) GetTreeSize() int64 {
-	if x != nil {
-		return x.TreeSize
-	}
-	return 0
-}
-
-func (x *SubtreeSignature) GetKeyHint() string {
-	if x != nil {
-		return x.KeyHint
-	}
-	return ""
-}
-
-// InclusionProof shows certificate inclusion in the transparency log.
-type InclusionProof struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	LogIndex int64                  `protobuf:"varint,1,opt,name=log_index,json=logIndex,proto3" json:"log_index,omitempty"`
-	RootHash []byte                 `protobuf:"bytes,2,opt,name=root_hash,json=rootHash,proto3" json:"root_hash,omitempty"`
-	TreeSize int64                  `protobuf:"varint,3,opt,name=tree_size,json=treeSize,proto3" json:"tree_size,omitempty"`
-	Hashes   [][]byte               `protobuf:"bytes,4,rep,name=hashes,proto3" json:"hashes,omitempty"`
-	// Checkpoint is the signed tree head that the inclusion proof is based on.
-	// This checkpoint is atomically consistent with the root_hash and tree_size.
-	Checkpoint    *Checkpoint `protobuf:"bytes,5,opt,name=checkpoint,proto3" json:"checkpoint,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *InclusionProof) Reset() {
-	*x = InclusionProof{}
-	mi := &file_fulcio_proto_msgTypes[10]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *InclusionProof) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*InclusionProof) ProtoMessage() {}
-
-func (x *InclusionProof) ProtoReflect() protoreflect.Message {
-	mi := &file_fulcio_proto_msgTypes[10]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use InclusionProof.ProtoReflect.Descriptor instead.
-func (*InclusionProof) Descriptor() ([]byte, []int) {
-	return file_fulcio_proto_rawDescGZIP(), []int{10}
-}
-
-func (x *InclusionProof) GetLogIndex() int64 {
-	if x != nil {
-		return x.LogIndex
-	}
-	return 0
-}
-
-func (x *InclusionProof) GetRootHash() []byte {
-	if x != nil {
-		return x.RootHash
-	}
-	return nil
-}
-
-func (x *InclusionProof) GetTreeSize() int64 {
-	if x != nil {
-		return x.TreeSize
-	}
-	return 0
-}
-
-func (x *InclusionProof) GetHashes() [][]byte {
-	if x != nil {
-		return x.Hashes
-	}
-	return nil
-}
-
-func (x *InclusionProof) GetCheckpoint() *Checkpoint {
-	if x != nil {
-		return x.Checkpoint
-	}
-	return nil
-}
-
-// Checkpoint is the signed log checkpoint from Rekor.
-type Checkpoint struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Envelope      string                 `protobuf:"bytes,1,opt,name=envelope,proto3" json:"envelope,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Checkpoint) Reset() {
-	*x = Checkpoint{}
-	mi := &file_fulcio_proto_msgTypes[11]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Checkpoint) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Checkpoint) ProtoMessage() {}
-
-func (x *Checkpoint) ProtoReflect() protoreflect.Message {
-	mi := &file_fulcio_proto_msgTypes[11]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Checkpoint.ProtoReflect.Descriptor instead.
-func (*Checkpoint) Descriptor() ([]byte, []int) {
-	return file_fulcio_proto_rawDescGZIP(), []int{11}
-}
-
-func (x *Checkpoint) GetEnvelope() string {
-	if x != nil {
-		return x.Envelope
-	}
-	return ""
-}
-
-// AdditionalSignedEntryTimestamp pairs a signed entry timestamp with the
-// log ID of the signer that produced it, for hybrid-mode transparency logs.
-type AdditionalSignedEntryTimestamp struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The hex-encoded SHA256 hash of the DER-encoded public key of the log that produced this SET.
-	LogId string `protobuf:"bytes,1,opt,name=log_id,json=logId,proto3" json:"log_id,omitempty"`
-	// The signed entry timestamp bytes.
-	SignedEntryTimestamp []byte `protobuf:"bytes,2,opt,name=signed_entry_timestamp,json=signedEntryTimestamp,proto3" json:"signed_entry_timestamp,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
-}
-
-func (x *AdditionalSignedEntryTimestamp) Reset() {
-	*x = AdditionalSignedEntryTimestamp{}
-	mi := &file_fulcio_proto_msgTypes[12]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *AdditionalSignedEntryTimestamp) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*AdditionalSignedEntryTimestamp) ProtoMessage() {}
-
-func (x *AdditionalSignedEntryTimestamp) ProtoReflect() protoreflect.Message {
-	mi := &file_fulcio_proto_msgTypes[12]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use AdditionalSignedEntryTimestamp.ProtoReflect.Descriptor instead.
-func (*AdditionalSignedEntryTimestamp) Descriptor() ([]byte, []int) {
-	return file_fulcio_proto_rawDescGZIP(), []int{12}
-}
-
-func (x *AdditionalSignedEntryTimestamp) GetLogId() string {
-	if x != nil {
-		return x.LogId
-	}
-	return ""
-}
-
-func (x *AdditionalSignedEntryTimestamp) GetSignedEntryTimestamp() []byte {
-	if x != nil {
-		return x.SignedEntryTimestamp
-	}
-	return nil
-}
-
-// InclusionPromise is the signed entry timestamp from Rekor.
-// This is Rekor's signature over (body, log_index, log_id, integrated_time).
-type InclusionPromise struct {
-	state                protoimpl.MessageState `protogen:"open.v1"`
-	SignedEntryTimestamp []byte                 `protobuf:"bytes,1,opt,name=signed_entry_timestamp,json=signedEntryTimestamp,proto3" json:"signed_entry_timestamp,omitempty"`
-	// Additional signed entry timestamps from hybrid-mode transparency logs.
-	AdditionalSignedEntryTimestamps []*AdditionalSignedEntryTimestamp `protobuf:"bytes,2,rep,name=additional_signed_entry_timestamps,json=additionalSignedEntryTimestamps,proto3" json:"additional_signed_entry_timestamps,omitempty"`
-	unknownFields                   protoimpl.UnknownFields
-	sizeCache                       protoimpl.SizeCache
-}
-
-func (x *InclusionPromise) Reset() {
-	*x = InclusionPromise{}
-	mi := &file_fulcio_proto_msgTypes[13]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *InclusionPromise) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*InclusionPromise) ProtoMessage() {}
-
-func (x *InclusionPromise) ProtoReflect() protoreflect.Message {
-	mi := &file_fulcio_proto_msgTypes[13]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use InclusionPromise.ProtoReflect.Descriptor instead.
-func (*InclusionPromise) Descriptor() ([]byte, []int) {
-	return file_fulcio_proto_rawDescGZIP(), []int{13}
-}
-
-func (x *InclusionPromise) GetSignedEntryTimestamp() []byte {
-	if x != nil {
-		return x.SignedEntryTimestamp
-	}
-	return nil
-}
-
-func (x *InclusionPromise) GetAdditionalSignedEntryTimestamps() []*AdditionalSignedEntryTimestamp {
-	if x != nil {
-		return x.AdditionalSignedEntryTimestamps
-	}
-	return nil
-}
-
-// CertificateInclusionProof proves that a specific certificate is included in a
-// Fulcio batch by providing the Merkle path from the certificate's leaf hash to
-// the batch's subtree root.
-type CertificateInclusionProof struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The index of this certificate within the batch (0-based).
-	LeafIndex int64 `protobuf:"varint,1,opt,name=leaf_index,json=leafIndex,proto3" json:"leaf_index,omitempty"`
-	// The sibling hashes along the path from leaf to root.
-	Hashes        [][]byte `protobuf:"bytes,2,rep,name=hashes,proto3" json:"hashes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CertificateInclusionProof) Reset() {
-	*x = CertificateInclusionProof{}
-	mi := &file_fulcio_proto_msgTypes[14]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CertificateInclusionProof) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CertificateInclusionProof) ProtoMessage() {}
-
-func (x *CertificateInclusionProof) ProtoReflect() protoreflect.Message {
-	mi := &file_fulcio_proto_msgTypes[14]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CertificateInclusionProof.ProtoReflect.Descriptor instead.
-func (*CertificateInclusionProof) Descriptor() ([]byte, []int) {
-	return file_fulcio_proto_rawDescGZIP(), []int{14}
-}
-
-func (x *CertificateInclusionProof) GetLeafIndex() int64 {
-	if x != nil {
-		return x.LeafIndex
-	}
-	return 0
-}
-
-func (x *CertificateInclusionProof) GetHashes() [][]byte {
-	if x != nil {
-		return x.Hashes
-	}
-	return nil
-}
-
-// MTCProof contains all verification material for a Merkle Tree Certificate.
-type MTCProof struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The Merkle inclusion proof showing that the Fulcio batch is included in
-	// the Rekor transparency log.
-	InclusionProof *InclusionProof `protobuf:"bytes,1,opt,name=inclusion_proof,json=inclusionProof,proto3" json:"inclusion_proof,omitempty"`
-	// One or more signatures over the Fulcio batch subtree roots.
-	//
-	// Verifiers MUST successfully verify at least one signature from a trusted CA
-	// to consider the certificate valid.
-	SubtreeSignatures []*SubtreeSignature `protobuf:"bytes,2,rep,name=subtree_signatures,json=subtreeSignatures,proto3" json:"subtree_signatures,omitempty"`
-	// The signed checkpoint from the transparency log.
-	//
-	// Verifiers MUST verify the checkpoint signature and ensure the root hash
-	// matches the one from the inclusion proof.
-	Checkpoint *Checkpoint `protobuf:"bytes,3,opt,name=checkpoint,proto3" json:"checkpoint,omitempty"`
-	// The transparency log identifier.
-	LogId []byte `protobuf:"bytes,4,opt,name=log_id,json=logId,proto3" json:"log_id,omitempty"`
-	// The UNIX timestamp (seconds since epoch) when the batch was integrated into the
-	// transparency log.
-	//
-	// This timestamp is provided by Rekor and MUST be within the validity period
-	// of the TBSCertificateLogEntry (between not_before and not_after).
-	IntegratedTime int64 `protobuf:"varint,5,opt,name=integrated_time,json=integratedTime,proto3" json:"integrated_time,omitempty"`
-	// Proof that this certificate is included in the Fulcio batch.
-	CertificateInclusionProof *CertificateInclusionProof `protobuf:"bytes,6,opt,name=certificate_inclusion_proof,json=certificateInclusionProof,proto3" json:"certificate_inclusion_proof,omitempty"`
-	// The signature that was uploaded to Rekor in the hashedrekord entry.
-	HashedrekordSignature []byte `protobuf:"bytes,7,opt,name=hashedrekord_signature,json=hashedrekordSignature,proto3" json:"hashedrekord_signature,omitempty"`
-	// The SHA-256 hash of the DER-encoded Fulcio CA public key that was included
-	// in the hashedrekord entry uploaded to Rekor.
-	HashedrekordKeyId []byte `protobuf:"bytes,8,opt,name=hashedrekord_key_id,json=hashedrekordKeyId,proto3" json:"hashedrekord_key_id,omitempty"`
-	// The inclusion promise/signed entry timestamp from Rekor.
-	// This is Rekor's signature over (body, log_index, log_id, integrated_time).
-	// This provides a signed timestamp that can be verified against Rekor's public key.
-	InclusionPromise *InclusionPromise `protobuf:"bytes,9,opt,name=inclusion_promise,json=inclusionPromise,proto3" json:"inclusion_promise,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
-}
-
-func (x *MTCProof) Reset() {
-	*x = MTCProof{}
-	mi := &file_fulcio_proto_msgTypes[15]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *MTCProof) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*MTCProof) ProtoMessage() {}
-
-func (x *MTCProof) ProtoReflect() protoreflect.Message {
-	mi := &file_fulcio_proto_msgTypes[15]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use MTCProof.ProtoReflect.Descriptor instead.
-func (*MTCProof) Descriptor() ([]byte, []int) {
-	return file_fulcio_proto_rawDescGZIP(), []int{15}
-}
-
-func (x *MTCProof) GetInclusionProof() *InclusionProof {
-	if x != nil {
-		return x.InclusionProof
-	}
-	return nil
-}
-
-func (x *MTCProof) GetSubtreeSignatures() []*SubtreeSignature {
-	if x != nil {
-		return x.SubtreeSignatures
-	}
-	return nil
-}
-
-func (x *MTCProof) GetCheckpoint() *Checkpoint {
-	if x != nil {
-		return x.Checkpoint
-	}
-	return nil
-}
-
-func (x *MTCProof) GetLogId() []byte {
-	if x != nil {
-		return x.LogId
-	}
-	return nil
-}
-
-func (x *MTCProof) GetIntegratedTime() int64 {
-	if x != nil {
-		return x.IntegratedTime
-	}
-	return 0
-}
-
-func (x *MTCProof) GetCertificateInclusionProof() *CertificateInclusionProof {
-	if x != nil {
-		return x.CertificateInclusionProof
-	}
-	return nil
-}
-
-func (x *MTCProof) GetHashedrekordSignature() []byte {
-	if x != nil {
-		return x.HashedrekordSignature
-	}
-	return nil
-}
-
-func (x *MTCProof) GetHashedrekordKeyId() []byte {
-	if x != nil {
-		return x.HashedrekordKeyId
-	}
-	return nil
-}
-
-func (x *MTCProof) GetInclusionPromise() *InclusionPromise {
-	if x != nil {
-		return x.InclusionPromise
-	}
-	return nil
-}
-
-// MTCCertificate is a Merkle Tree Certificate containing a compact certificate
-// format and all verification material.
-type MTCCertificate struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The certificate entry that was logged to Rekor via the Fulcio batch.
-	TbsCertificateLogEntry *TBSCertificateLogEntry `protobuf:"bytes,1,opt,name=tbs_certificate_log_entry,json=tbsCertificateLogEntry,proto3" json:"tbs_certificate_log_entry,omitempty"`
-	// The proof material for verification.
-	MtcProof      *MTCProof `protobuf:"bytes,2,opt,name=mtc_proof,json=mtcProof,proto3" json:"mtc_proof,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *MTCCertificate) Reset() {
-	*x = MTCCertificate{}
-	mi := &file_fulcio_proto_msgTypes[16]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *MTCCertificate) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*MTCCertificate) ProtoMessage() {}
-
-func (x *MTCCertificate) ProtoReflect() protoreflect.Message {
-	mi := &file_fulcio_proto_msgTypes[16]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use MTCCertificate.ProtoReflect.Descriptor instead.
-func (*MTCCertificate) Descriptor() ([]byte, []int) {
-	return file_fulcio_proto_rawDescGZIP(), []int{16}
-}
-
-func (x *MTCCertificate) GetTbsCertificateLogEntry() *TBSCertificateLogEntry {
-	if x != nil {
-		return x.TbsCertificateLogEntry
-	}
-	return nil
-}
-
-func (x *MTCCertificate) GetMtcProof() *MTCProof {
-	if x != nil {
-		return x.MtcProof
-	}
-	return nil
-}
-
 // This is created for forward compatibility in case we want to add fields to the TrustBundle service in the future
 type GetTrustBundleRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1281,7 +578,7 @@ type GetTrustBundleRequest struct {
 
 func (x *GetTrustBundleRequest) Reset() {
 	*x = GetTrustBundleRequest{}
-	mi := &file_fulcio_proto_msgTypes[17]
+	mi := &file_fulcio_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1293,7 +590,7 @@ func (x *GetTrustBundleRequest) String() string {
 func (*GetTrustBundleRequest) ProtoMessage() {}
 
 func (x *GetTrustBundleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fulcio_proto_msgTypes[17]
+	mi := &file_fulcio_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1306,7 +603,7 @@ func (x *GetTrustBundleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTrustBundleRequest.ProtoReflect.Descriptor instead.
 func (*GetTrustBundleRequest) Descriptor() ([]byte, []int) {
-	return file_fulcio_proto_rawDescGZIP(), []int{17}
+	return file_fulcio_proto_rawDescGZIP(), []int{7}
 }
 
 type TrustBundle struct {
@@ -1320,7 +617,7 @@ type TrustBundle struct {
 
 func (x *TrustBundle) Reset() {
 	*x = TrustBundle{}
-	mi := &file_fulcio_proto_msgTypes[18]
+	mi := &file_fulcio_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1332,7 +629,7 @@ func (x *TrustBundle) String() string {
 func (*TrustBundle) ProtoMessage() {}
 
 func (x *TrustBundle) ProtoReflect() protoreflect.Message {
-	mi := &file_fulcio_proto_msgTypes[18]
+	mi := &file_fulcio_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1345,7 +642,7 @@ func (x *TrustBundle) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrustBundle.ProtoReflect.Descriptor instead.
 func (*TrustBundle) Descriptor() ([]byte, []int) {
-	return file_fulcio_proto_rawDescGZIP(), []int{18}
+	return file_fulcio_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *TrustBundle) GetChains() []*CertificateChain {
@@ -1365,7 +662,7 @@ type CertificateChain struct {
 
 func (x *CertificateChain) Reset() {
 	*x = CertificateChain{}
-	mi := &file_fulcio_proto_msgTypes[19]
+	mi := &file_fulcio_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1377,7 +674,7 @@ func (x *CertificateChain) String() string {
 func (*CertificateChain) ProtoMessage() {}
 
 func (x *CertificateChain) ProtoReflect() protoreflect.Message {
-	mi := &file_fulcio_proto_msgTypes[19]
+	mi := &file_fulcio_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1390,7 +687,7 @@ func (x *CertificateChain) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CertificateChain.ProtoReflect.Descriptor instead.
 func (*CertificateChain) Descriptor() ([]byte, []int) {
-	return file_fulcio_proto_rawDescGZIP(), []int{19}
+	return file_fulcio_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CertificateChain) GetCertificates() []string {
@@ -1409,7 +706,7 @@ type GetConfigurationRequest struct {
 
 func (x *GetConfigurationRequest) Reset() {
 	*x = GetConfigurationRequest{}
-	mi := &file_fulcio_proto_msgTypes[20]
+	mi := &file_fulcio_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1421,7 +718,7 @@ func (x *GetConfigurationRequest) String() string {
 func (*GetConfigurationRequest) ProtoMessage() {}
 
 func (x *GetConfigurationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fulcio_proto_msgTypes[20]
+	mi := &file_fulcio_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1434,7 +731,7 @@ func (x *GetConfigurationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetConfigurationRequest.ProtoReflect.Descriptor instead.
 func (*GetConfigurationRequest) Descriptor() ([]byte, []int) {
-	return file_fulcio_proto_rawDescGZIP(), []int{20}
+	return file_fulcio_proto_rawDescGZIP(), []int{10}
 }
 
 // The configuration for the Fulcio instance.
@@ -1448,7 +745,7 @@ type Configuration struct {
 
 func (x *Configuration) Reset() {
 	*x = Configuration{}
-	mi := &file_fulcio_proto_msgTypes[21]
+	mi := &file_fulcio_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1460,7 +757,7 @@ func (x *Configuration) String() string {
 func (*Configuration) ProtoMessage() {}
 
 func (x *Configuration) ProtoReflect() protoreflect.Message {
-	mi := &file_fulcio_proto_msgTypes[21]
+	mi := &file_fulcio_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1473,7 +770,7 @@ func (x *Configuration) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Configuration.ProtoReflect.Descriptor instead.
 func (*Configuration) Descriptor() ([]byte, []int) {
-	return file_fulcio_proto_rawDescGZIP(), []int{21}
+	return file_fulcio_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Configuration) GetIssuers() []*OIDCIssuer {
@@ -1481,154 +778,6 @@ func (x *Configuration) GetIssuers() []*OIDCIssuer {
 		return x.Issuers
 	}
 	return nil
-}
-
-// This is created for forward compatibility in case we want to add fields in the future.
-type GetMTCPublicKeysRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GetMTCPublicKeysRequest) Reset() {
-	*x = GetMTCPublicKeysRequest{}
-	mi := &file_fulcio_proto_msgTypes[22]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GetMTCPublicKeysRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GetMTCPublicKeysRequest) ProtoMessage() {}
-
-func (x *GetMTCPublicKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fulcio_proto_msgTypes[22]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GetMTCPublicKeysRequest.ProtoReflect.Descriptor instead.
-func (*GetMTCPublicKeysRequest) Descriptor() ([]byte, []int) {
-	return file_fulcio_proto_rawDescGZIP(), []int{22}
-}
-
-// The MTC signing public keys for this Fulcio instance.
-type MTCPublicKeys struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The public keys used to sign MTC subtree roots.
-	// Clients must trust at least one of these keys to verify MTC certificates.
-	PublicKeys    []*MTCPublicKey `protobuf:"bytes,1,rep,name=public_keys,json=publicKeys,proto3" json:"public_keys,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *MTCPublicKeys) Reset() {
-	*x = MTCPublicKeys{}
-	mi := &file_fulcio_proto_msgTypes[23]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *MTCPublicKeys) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*MTCPublicKeys) ProtoMessage() {}
-
-func (x *MTCPublicKeys) ProtoReflect() protoreflect.Message {
-	mi := &file_fulcio_proto_msgTypes[23]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use MTCPublicKeys.ProtoReflect.Descriptor instead.
-func (*MTCPublicKeys) Descriptor() ([]byte, []int) {
-	return file_fulcio_proto_rawDescGZIP(), []int{23}
-}
-
-func (x *MTCPublicKeys) GetPublicKeys() []*MTCPublicKey {
-	if x != nil {
-		return x.PublicKeys
-	}
-	return nil
-}
-
-// A single MTC signing public key with metadata.
-type MTCPublicKey struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The public key in PEM-encoded PKIX format
-	PublicKeyPem string `protobuf:"bytes,1,opt,name=public_key_pem,json=publicKeyPem,proto3" json:"public_key_pem,omitempty"`
-	// The signature algorithm used with this key
-	Algorithm string `protobuf:"bytes,2,opt,name=algorithm,proto3" json:"algorithm,omitempty"`
-	// Optional key hint to identify which key signed a subtree (base64-encoded SHA-256 hash of the public key)
-	KeyHint       string `protobuf:"bytes,3,opt,name=key_hint,json=keyHint,proto3" json:"key_hint,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *MTCPublicKey) Reset() {
-	*x = MTCPublicKey{}
-	mi := &file_fulcio_proto_msgTypes[24]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *MTCPublicKey) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*MTCPublicKey) ProtoMessage() {}
-
-func (x *MTCPublicKey) ProtoReflect() protoreflect.Message {
-	mi := &file_fulcio_proto_msgTypes[24]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use MTCPublicKey.ProtoReflect.Descriptor instead.
-func (*MTCPublicKey) Descriptor() ([]byte, []int) {
-	return file_fulcio_proto_rawDescGZIP(), []int{24}
-}
-
-func (x *MTCPublicKey) GetPublicKeyPem() string {
-	if x != nil {
-		return x.PublicKeyPem
-	}
-	return ""
-}
-
-func (x *MTCPublicKey) GetAlgorithm() string {
-	if x != nil {
-		return x.Algorithm
-	}
-	return ""
-}
-
-func (x *MTCPublicKey) GetKeyHint() string {
-	if x != nil {
-		return x.KeyHint
-	}
-	return ""
 }
 
 // Metadata about an OIDC issuer.
@@ -1658,7 +807,7 @@ type OIDCIssuer struct {
 
 func (x *OIDCIssuer) Reset() {
 	*x = OIDCIssuer{}
-	mi := &file_fulcio_proto_msgTypes[25]
+	mi := &file_fulcio_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1670,7 +819,7 @@ func (x *OIDCIssuer) String() string {
 func (*OIDCIssuer) ProtoMessage() {}
 
 func (x *OIDCIssuer) ProtoReflect() protoreflect.Message {
-	mi := &file_fulcio_proto_msgTypes[25]
+	mi := &file_fulcio_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1683,7 +832,7 @@ func (x *OIDCIssuer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OIDCIssuer.ProtoReflect.Descriptor instead.
 func (*OIDCIssuer) Descriptor() ([]byte, []int) {
-	return file_fulcio_proto_rawDescGZIP(), []int{25}
+	return file_fulcio_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *OIDCIssuer) GetIssuer() isOIDCIssuer_Issuer {
@@ -1791,72 +940,16 @@ const file_fulcio_proto_rawDesc = "" +
 	"\x13proof_of_possession\x18\x02 \x01(\fB\x04\xe2A\x01\x02R\x11proofOfPossession\"u\n" +
 	"\tPublicKey\x12H\n" +
 	"\talgorithm\x18\x01 \x01(\x0e2*.dev.sigstore.fulcio.v2.PublicKeyAlgorithmR\talgorithm\x12\x1e\n" +
-	"\acontent\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\acontent\"\xf6\x02\n" +
+	"\acontent\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\acontent\"\xa3\x02\n" +
 	"\x12SigningCertificate\x12~\n" +
 	"\x1fsigned_certificate_detached_sct\x18\x01 \x01(\v25.dev.sigstore.fulcio.v2.SigningCertificateDetachedSCTH\x00R\x1csignedCertificateDetachedSct\x12~\n" +
-	"\x1fsigned_certificate_embedded_sct\x18\x02 \x01(\v25.dev.sigstore.fulcio.v2.SigningCertificateEmbeddedSCTH\x00R\x1csignedCertificateEmbeddedSct\x12Q\n" +
-	"\x0fmtc_certificate\x18\x03 \x01(\v2&.dev.sigstore.fulcio.v2.MTCCertificateH\x00R\x0emtcCertificateB\r\n" +
+	"\x1fsigned_certificate_embedded_sct\x18\x02 \x01(\v25.dev.sigstore.fulcio.v2.SigningCertificateEmbeddedSCTH\x00R\x1csignedCertificateEmbeddedSctB\r\n" +
 	"\vcertificate\"\xa1\x01\n" +
 	"\x1dSigningCertificateDetachedSCT\x12>\n" +
 	"\x05chain\x18\x01 \x01(\v2(.dev.sigstore.fulcio.v2.CertificateChainR\x05chain\x12@\n" +
 	"\x1csigned_certificate_timestamp\x18\x02 \x01(\fR\x1asignedCertificateTimestamp\"_\n" +
 	"\x1dSigningCertificateEmbeddedSCT\x12>\n" +
-	"\x05chain\x18\x01 \x01(\v2(.dev.sigstore.fulcio.v2.CertificateChainR\x05chain\"?\n" +
-	"\tExtension\x12\x16\n" +
-	"\x03oid\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x03oid\x12\x1a\n" +
-	"\x05value\x18\x02 \x01(\fB\x04\xe2A\x01\x02R\x05value\"\xeb\x01\n" +
-	"\x16TBSCertificateLogEntry\x12\x1e\n" +
-	"\asubject\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\asubject\x12A\n" +
-	"\n" +
-	"extensions\x18\x02 \x03(\v2!.dev.sigstore.fulcio.v2.ExtensionR\n" +
-	"extensions\x12&\n" +
-	"\fpub_key_hash\x18\x03 \x01(\fB\x04\xe2A\x01\x02R\n" +
-	"pubKeyHash\x12#\n" +
-	"\n" +
-	"not_before\x18\x04 \x01(\x03B\x04\xe2A\x01\x02R\tnotBefore\x12!\n" +
-	"\tnot_after\x18\x05 \x01(\x03B\x04\xe2A\x01\x02R\bnotAfter\"\xc1\x01\n" +
-	"\x10SubtreeSignature\x12\"\n" +
-	"\talgorithm\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\talgorithm\x12\"\n" +
-	"\tsignature\x18\x02 \x01(\fB\x04\xe2A\x01\x02R\tsignature\x12'\n" +
-	"\fsubtree_root\x18\x03 \x01(\fB\x04\xe2A\x01\x02R\vsubtreeRoot\x12!\n" +
-	"\ttree_size\x18\x04 \x01(\x03B\x04\xe2A\x01\x02R\btreeSize\x12\x19\n" +
-	"\bkey_hint\x18\x05 \x01(\tR\akeyHint\"\xe1\x01\n" +
-	"\x0eInclusionProof\x12!\n" +
-	"\tlog_index\x18\x01 \x01(\x03B\x04\xe2A\x01\x02R\blogIndex\x12!\n" +
-	"\troot_hash\x18\x02 \x01(\fB\x04\xe2A\x01\x02R\brootHash\x12!\n" +
-	"\ttree_size\x18\x03 \x01(\x03B\x04\xe2A\x01\x02R\btreeSize\x12\x1c\n" +
-	"\x06hashes\x18\x04 \x03(\fB\x04\xe2A\x01\x02R\x06hashes\x12H\n" +
-	"\n" +
-	"checkpoint\x18\x05 \x01(\v2\".dev.sigstore.fulcio.v2.CheckpointB\x04\xe2A\x01\x02R\n" +
-	"checkpoint\".\n" +
-	"\n" +
-	"Checkpoint\x12 \n" +
-	"\benvelope\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\benvelope\"y\n" +
-	"\x1eAdditionalSignedEntryTimestamp\x12\x1b\n" +
-	"\x06log_id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x05logId\x12:\n" +
-	"\x16signed_entry_timestamp\x18\x02 \x01(\fB\x04\xe2A\x01\x02R\x14signedEntryTimestamp\"\xd4\x01\n" +
-	"\x10InclusionPromise\x12:\n" +
-	"\x16signed_entry_timestamp\x18\x01 \x01(\fB\x04\xe2A\x01\x02R\x14signedEntryTimestamp\x12\x83\x01\n" +
-	"\"additional_signed_entry_timestamps\x18\x02 \x03(\v26.dev.sigstore.fulcio.v2.AdditionalSignedEntryTimestampR\x1fadditionalSignedEntryTimestamps\"^\n" +
-	"\x19CertificateInclusionProof\x12#\n" +
-	"\n" +
-	"leaf_index\x18\x01 \x01(\x03B\x04\xe2A\x01\x02R\tleafIndex\x12\x1c\n" +
-	"\x06hashes\x18\x02 \x03(\fB\x04\xe2A\x01\x02R\x06hashes\"\x99\x05\n" +
-	"\bMTCProof\x12U\n" +
-	"\x0finclusion_proof\x18\x01 \x01(\v2&.dev.sigstore.fulcio.v2.InclusionProofB\x04\xe2A\x01\x02R\x0einclusionProof\x12]\n" +
-	"\x12subtree_signatures\x18\x02 \x03(\v2(.dev.sigstore.fulcio.v2.SubtreeSignatureB\x04\xe2A\x01\x02R\x11subtreeSignatures\x12H\n" +
-	"\n" +
-	"checkpoint\x18\x03 \x01(\v2\".dev.sigstore.fulcio.v2.CheckpointB\x04\xe2A\x01\x02R\n" +
-	"checkpoint\x12\x1b\n" +
-	"\x06log_id\x18\x04 \x01(\fB\x04\xe2A\x01\x02R\x05logId\x12-\n" +
-	"\x0fintegrated_time\x18\x05 \x01(\x03B\x04\xe2A\x01\x02R\x0eintegratedTime\x12w\n" +
-	"\x1bcertificate_inclusion_proof\x18\x06 \x01(\v21.dev.sigstore.fulcio.v2.CertificateInclusionProofB\x04\xe2A\x01\x02R\x19certificateInclusionProof\x12;\n" +
-	"\x16hashedrekord_signature\x18\a \x01(\fB\x04\xe2A\x01\x02R\x15hashedrekordSignature\x124\n" +
-	"\x13hashedrekord_key_id\x18\b \x01(\fB\x04\xe2A\x01\x02R\x11hashedrekordKeyId\x12U\n" +
-	"\x11inclusion_promise\x18\t \x01(\v2(.dev.sigstore.fulcio.v2.InclusionPromiseR\x10inclusionPromise\"\xc6\x01\n" +
-	"\x0eMTCCertificate\x12o\n" +
-	"\x19tbs_certificate_log_entry\x18\x01 \x01(\v2..dev.sigstore.fulcio.v2.TBSCertificateLogEntryB\x04\xe2A\x01\x02R\x16tbsCertificateLogEntry\x12C\n" +
-	"\tmtc_proof\x18\x02 \x01(\v2 .dev.sigstore.fulcio.v2.MTCProofB\x04\xe2A\x01\x02R\bmtcProof\"\x17\n" +
+	"\x05chain\x18\x01 \x01(\v2(.dev.sigstore.fulcio.v2.CertificateChainR\x05chain\"\x17\n" +
 	"\x15GetTrustBundleRequest\"O\n" +
 	"\vTrustBundle\x12@\n" +
 	"\x06chains\x18\x01 \x03(\v2(.dev.sigstore.fulcio.v2.CertificateChainR\x06chains\"6\n" +
@@ -1864,15 +957,7 @@ const file_fulcio_proto_rawDesc = "" +
 	"\fcertificates\x18\x01 \x03(\tR\fcertificates\"\x19\n" +
 	"\x17GetConfigurationRequest\"M\n" +
 	"\rConfiguration\x12<\n" +
-	"\aissuers\x18\x01 \x03(\v2\".dev.sigstore.fulcio.v2.OIDCIssuerR\aissuers\"\x19\n" +
-	"\x17GetMTCPublicKeysRequest\"V\n" +
-	"\rMTCPublicKeys\x12E\n" +
-	"\vpublic_keys\x18\x01 \x03(\v2$.dev.sigstore.fulcio.v2.MTCPublicKeyR\n" +
-	"publicKeys\"m\n" +
-	"\fMTCPublicKey\x12$\n" +
-	"\x0epublic_key_pem\x18\x01 \x01(\tR\fpublicKeyPem\x12\x1c\n" +
-	"\talgorithm\x18\x02 \x01(\tR\talgorithm\x12\x19\n" +
-	"\bkey_hint\x18\x03 \x01(\tR\akeyHint\"\xde\x02\n" +
+	"\aissuers\x18\x01 \x03(\v2\".dev.sigstore.fulcio.v2.OIDCIssuerR\aissuers\"\xde\x02\n" +
 	"\n" +
 	"OIDCIssuer\x12\x1f\n" +
 	"\n" +
@@ -1890,12 +975,11 @@ const file_fulcio_proto_rawDesc = "" +
 	" PUBLIC_KEY_ALGORITHM_UNSPECIFIED\x10\x00\x12\v\n" +
 	"\aRSA_PSS\x10\x01\x12\t\n" +
 	"\x05ECDSA\x10\x02\x12\v\n" +
-	"\aED25519\x10\x032\xc3\x04\n" +
+	"\aED25519\x10\x032\xb6\x03\n" +
 	"\x02CA\x12\x9f\x01\n" +
 	"\x18CreateSigningCertificate\x127.dev.sigstore.fulcio.v2.CreateSigningCertificateRequest\x1a*.dev.sigstore.fulcio.v2.SigningCertificate\"\x1e\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/api/v2/signingCert\x12\x81\x01\n" +
 	"\x0eGetTrustBundle\x12-.dev.sigstore.fulcio.v2.GetTrustBundleRequest\x1a#.dev.sigstore.fulcio.v2.TrustBundle\"\x1b\x82\xd3\xe4\x93\x02\x15\x12\x13/api/v2/trustBundle\x12\x89\x01\n" +
-	"\x10GetConfiguration\x12/.dev.sigstore.fulcio.v2.GetConfigurationRequest\x1a%.dev.sigstore.fulcio.v2.Configuration\"\x1d\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v2/configuration\x12\x8a\x01\n" +
-	"\x10GetMTCPublicKeys\x12/.dev.sigstore.fulcio.v2.GetMTCPublicKeysRequest\x1a%.dev.sigstore.fulcio.v2.MTCPublicKeys\"\x1e\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v2/mtc/publicKeysB\x8f\x03\x92A\xb1\x02\x12\xb9\x01\n" +
+	"\x10GetConfiguration\x12/.dev.sigstore.fulcio.v2.GetConfigurationRequest\x1a%.dev.sigstore.fulcio.v2.Configuration\"\x1d\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v2/configurationB\x8f\x03\x92A\xb1\x02\x12\xb9\x01\n" +
 	"\x06Fulcio\"\\\n" +
 	"\x17sigstore Fulcio project\x12\"https://github.com/sigstore/fulcio\x1a\x1dsigstore-dev@googlegroups.com*J\n" +
 	"\x12Apache License 2.0\x124https://github.com/sigstore/fulcio/blob/main/LICENSE2\x052.0.0\x1a\x13fulcio.sigstore.dev*\x01\x012\x10application/json:\x10application/jsonr7\n" +
@@ -1915,7 +999,7 @@ func file_fulcio_proto_rawDescGZIP() []byte {
 }
 
 var file_fulcio_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_fulcio_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_fulcio_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_fulcio_proto_goTypes = []any{
 	(PublicKeyAlgorithm)(0),                 // 0: dev.sigstore.fulcio.v2.PublicKeyAlgorithm
 	(*CreateSigningCertificateRequest)(nil), // 1: dev.sigstore.fulcio.v2.CreateSigningCertificateRequest
@@ -1925,25 +1009,12 @@ var file_fulcio_proto_goTypes = []any{
 	(*SigningCertificate)(nil),              // 5: dev.sigstore.fulcio.v2.SigningCertificate
 	(*SigningCertificateDetachedSCT)(nil),   // 6: dev.sigstore.fulcio.v2.SigningCertificateDetachedSCT
 	(*SigningCertificateEmbeddedSCT)(nil),   // 7: dev.sigstore.fulcio.v2.SigningCertificateEmbeddedSCT
-	(*Extension)(nil),                       // 8: dev.sigstore.fulcio.v2.Extension
-	(*TBSCertificateLogEntry)(nil),          // 9: dev.sigstore.fulcio.v2.TBSCertificateLogEntry
-	(*SubtreeSignature)(nil),                // 10: dev.sigstore.fulcio.v2.SubtreeSignature
-	(*InclusionProof)(nil),                  // 11: dev.sigstore.fulcio.v2.InclusionProof
-	(*Checkpoint)(nil),                      // 12: dev.sigstore.fulcio.v2.Checkpoint
-	(*AdditionalSignedEntryTimestamp)(nil),  // 13: dev.sigstore.fulcio.v2.AdditionalSignedEntryTimestamp
-	(*InclusionPromise)(nil),                // 14: dev.sigstore.fulcio.v2.InclusionPromise
-	(*CertificateInclusionProof)(nil),       // 15: dev.sigstore.fulcio.v2.CertificateInclusionProof
-	(*MTCProof)(nil),                        // 16: dev.sigstore.fulcio.v2.MTCProof
-	(*MTCCertificate)(nil),                  // 17: dev.sigstore.fulcio.v2.MTCCertificate
-	(*GetTrustBundleRequest)(nil),           // 18: dev.sigstore.fulcio.v2.GetTrustBundleRequest
-	(*TrustBundle)(nil),                     // 19: dev.sigstore.fulcio.v2.TrustBundle
-	(*CertificateChain)(nil),                // 20: dev.sigstore.fulcio.v2.CertificateChain
-	(*GetConfigurationRequest)(nil),         // 21: dev.sigstore.fulcio.v2.GetConfigurationRequest
-	(*Configuration)(nil),                   // 22: dev.sigstore.fulcio.v2.Configuration
-	(*GetMTCPublicKeysRequest)(nil),         // 23: dev.sigstore.fulcio.v2.GetMTCPublicKeysRequest
-	(*MTCPublicKeys)(nil),                   // 24: dev.sigstore.fulcio.v2.MTCPublicKeys
-	(*MTCPublicKey)(nil),                    // 25: dev.sigstore.fulcio.v2.MTCPublicKey
-	(*OIDCIssuer)(nil),                      // 26: dev.sigstore.fulcio.v2.OIDCIssuer
+	(*GetTrustBundleRequest)(nil),           // 8: dev.sigstore.fulcio.v2.GetTrustBundleRequest
+	(*TrustBundle)(nil),                     // 9: dev.sigstore.fulcio.v2.TrustBundle
+	(*CertificateChain)(nil),                // 10: dev.sigstore.fulcio.v2.CertificateChain
+	(*GetConfigurationRequest)(nil),         // 11: dev.sigstore.fulcio.v2.GetConfigurationRequest
+	(*Configuration)(nil),                   // 12: dev.sigstore.fulcio.v2.Configuration
+	(*OIDCIssuer)(nil),                      // 13: dev.sigstore.fulcio.v2.OIDCIssuer
 }
 var file_fulcio_proto_depIdxs = []int32{
 	2,  // 0: dev.sigstore.fulcio.v2.CreateSigningCertificateRequest.credentials:type_name -> dev.sigstore.fulcio.v2.Credentials
@@ -1952,35 +1023,21 @@ var file_fulcio_proto_depIdxs = []int32{
 	0,  // 3: dev.sigstore.fulcio.v2.PublicKey.algorithm:type_name -> dev.sigstore.fulcio.v2.PublicKeyAlgorithm
 	6,  // 4: dev.sigstore.fulcio.v2.SigningCertificate.signed_certificate_detached_sct:type_name -> dev.sigstore.fulcio.v2.SigningCertificateDetachedSCT
 	7,  // 5: dev.sigstore.fulcio.v2.SigningCertificate.signed_certificate_embedded_sct:type_name -> dev.sigstore.fulcio.v2.SigningCertificateEmbeddedSCT
-	17, // 6: dev.sigstore.fulcio.v2.SigningCertificate.mtc_certificate:type_name -> dev.sigstore.fulcio.v2.MTCCertificate
-	20, // 7: dev.sigstore.fulcio.v2.SigningCertificateDetachedSCT.chain:type_name -> dev.sigstore.fulcio.v2.CertificateChain
-	20, // 8: dev.sigstore.fulcio.v2.SigningCertificateEmbeddedSCT.chain:type_name -> dev.sigstore.fulcio.v2.CertificateChain
-	8,  // 9: dev.sigstore.fulcio.v2.TBSCertificateLogEntry.extensions:type_name -> dev.sigstore.fulcio.v2.Extension
-	12, // 10: dev.sigstore.fulcio.v2.InclusionProof.checkpoint:type_name -> dev.sigstore.fulcio.v2.Checkpoint
-	13, // 11: dev.sigstore.fulcio.v2.InclusionPromise.additional_signed_entry_timestamps:type_name -> dev.sigstore.fulcio.v2.AdditionalSignedEntryTimestamp
-	11, // 12: dev.sigstore.fulcio.v2.MTCProof.inclusion_proof:type_name -> dev.sigstore.fulcio.v2.InclusionProof
-	10, // 13: dev.sigstore.fulcio.v2.MTCProof.subtree_signatures:type_name -> dev.sigstore.fulcio.v2.SubtreeSignature
-	12, // 14: dev.sigstore.fulcio.v2.MTCProof.checkpoint:type_name -> dev.sigstore.fulcio.v2.Checkpoint
-	15, // 15: dev.sigstore.fulcio.v2.MTCProof.certificate_inclusion_proof:type_name -> dev.sigstore.fulcio.v2.CertificateInclusionProof
-	14, // 16: dev.sigstore.fulcio.v2.MTCProof.inclusion_promise:type_name -> dev.sigstore.fulcio.v2.InclusionPromise
-	9,  // 17: dev.sigstore.fulcio.v2.MTCCertificate.tbs_certificate_log_entry:type_name -> dev.sigstore.fulcio.v2.TBSCertificateLogEntry
-	16, // 18: dev.sigstore.fulcio.v2.MTCCertificate.mtc_proof:type_name -> dev.sigstore.fulcio.v2.MTCProof
-	20, // 19: dev.sigstore.fulcio.v2.TrustBundle.chains:type_name -> dev.sigstore.fulcio.v2.CertificateChain
-	26, // 20: dev.sigstore.fulcio.v2.Configuration.issuers:type_name -> dev.sigstore.fulcio.v2.OIDCIssuer
-	25, // 21: dev.sigstore.fulcio.v2.MTCPublicKeys.public_keys:type_name -> dev.sigstore.fulcio.v2.MTCPublicKey
-	1,  // 22: dev.sigstore.fulcio.v2.CA.CreateSigningCertificate:input_type -> dev.sigstore.fulcio.v2.CreateSigningCertificateRequest
-	18, // 23: dev.sigstore.fulcio.v2.CA.GetTrustBundle:input_type -> dev.sigstore.fulcio.v2.GetTrustBundleRequest
-	21, // 24: dev.sigstore.fulcio.v2.CA.GetConfiguration:input_type -> dev.sigstore.fulcio.v2.GetConfigurationRequest
-	23, // 25: dev.sigstore.fulcio.v2.CA.GetMTCPublicKeys:input_type -> dev.sigstore.fulcio.v2.GetMTCPublicKeysRequest
-	5,  // 26: dev.sigstore.fulcio.v2.CA.CreateSigningCertificate:output_type -> dev.sigstore.fulcio.v2.SigningCertificate
-	19, // 27: dev.sigstore.fulcio.v2.CA.GetTrustBundle:output_type -> dev.sigstore.fulcio.v2.TrustBundle
-	22, // 28: dev.sigstore.fulcio.v2.CA.GetConfiguration:output_type -> dev.sigstore.fulcio.v2.Configuration
-	24, // 29: dev.sigstore.fulcio.v2.CA.GetMTCPublicKeys:output_type -> dev.sigstore.fulcio.v2.MTCPublicKeys
-	26, // [26:30] is the sub-list for method output_type
-	22, // [22:26] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	10, // 6: dev.sigstore.fulcio.v2.SigningCertificateDetachedSCT.chain:type_name -> dev.sigstore.fulcio.v2.CertificateChain
+	10, // 7: dev.sigstore.fulcio.v2.SigningCertificateEmbeddedSCT.chain:type_name -> dev.sigstore.fulcio.v2.CertificateChain
+	10, // 8: dev.sigstore.fulcio.v2.TrustBundle.chains:type_name -> dev.sigstore.fulcio.v2.CertificateChain
+	13, // 9: dev.sigstore.fulcio.v2.Configuration.issuers:type_name -> dev.sigstore.fulcio.v2.OIDCIssuer
+	1,  // 10: dev.sigstore.fulcio.v2.CA.CreateSigningCertificate:input_type -> dev.sigstore.fulcio.v2.CreateSigningCertificateRequest
+	8,  // 11: dev.sigstore.fulcio.v2.CA.GetTrustBundle:input_type -> dev.sigstore.fulcio.v2.GetTrustBundleRequest
+	11, // 12: dev.sigstore.fulcio.v2.CA.GetConfiguration:input_type -> dev.sigstore.fulcio.v2.GetConfigurationRequest
+	5,  // 13: dev.sigstore.fulcio.v2.CA.CreateSigningCertificate:output_type -> dev.sigstore.fulcio.v2.SigningCertificate
+	9,  // 14: dev.sigstore.fulcio.v2.CA.GetTrustBundle:output_type -> dev.sigstore.fulcio.v2.TrustBundle
+	12, // 15: dev.sigstore.fulcio.v2.CA.GetConfiguration:output_type -> dev.sigstore.fulcio.v2.Configuration
+	13, // [13:16] is the sub-list for method output_type
+	10, // [10:13] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_fulcio_proto_init() }
@@ -1998,9 +1055,8 @@ func file_fulcio_proto_init() {
 	file_fulcio_proto_msgTypes[4].OneofWrappers = []any{
 		(*SigningCertificate_SignedCertificateDetachedSct)(nil),
 		(*SigningCertificate_SignedCertificateEmbeddedSct)(nil),
-		(*SigningCertificate_MtcCertificate)(nil),
 	}
-	file_fulcio_proto_msgTypes[25].OneofWrappers = []any{
+	file_fulcio_proto_msgTypes[12].OneofWrappers = []any{
 		(*OIDCIssuer_IssuerUrl)(nil),
 		(*OIDCIssuer_WildcardIssuerUrl)(nil),
 	}
@@ -2010,7 +1066,7 @@ func file_fulcio_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fulcio_proto_rawDesc), len(file_fulcio_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   26,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

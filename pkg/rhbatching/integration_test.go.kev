@@ -1,0 +1,222 @@
+//go:build integration
+// +build integration
+
+// Copyright 2025 The Sigstore Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package batching
+
+import (
+	"os"
+	"testing"
+
+	"github.com/sigstore/fulcio/pkg/config"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// Integration tests for KMS providers.
+// These tests require actual KMS credentials and are skipped in CI by default.
+//
+// To run these tests:
+//   go test -v -tags=integration ./pkg/batching/...
+//
+// Required environment variables:
+//   GCP_KMS_RESOURCE_ID - gcpkms://projects/.../locations/.../keyRings/.../cryptoKeys/.../cryptoKeyVersions/...
+//   AWS_KMS_RESOURCE_ID - awskms:///arn:aws:kms:...
+//   AZURE_KMS_RESOURCE_ID - azurekms://...
+//   HASHIVAULT_KMS_RESOURCE_ID - hashivault://...
+//
+// Note: Tests are skipped if the corresponding environment variable is not set.
+
+func TestLoadSignerFromKMS_GCP_Integration(t *testing.T) {
+	resourceID := os.Getenv("GCP_KMS_RESOURCE_ID")
+	if resourceID == "" {
+		t.Skip("Skipping GCP KMS integration test: GCP_KMS_RESOURCE_ID not set")
+	}
+
+	signer, err := loadSignerFromKMS(resourceID)
+	require.NoError(t, err, "Should successfully load GCP KMS signer")
+	require.NotNil(t, signer, "Signer should not be nil")
+
+	// Verify we can get the public key
+	pubKey := signer.Public()
+	require.NotNil(t, pubKey, "Public key should not be nil")
+
+	t.Logf("Successfully loaded GCP KMS signer: %T", pubKey)
+}
+
+func TestLoadSignerFromKMS_AWS_Integration(t *testing.T) {
+	resourceID := os.Getenv("AWS_KMS_RESOURCE_ID")
+	if resourceID == "" {
+		t.Skip("Skipping AWS KMS integration test: AWS_KMS_RESOURCE_ID not set")
+	}
+
+	signer, err := loadSignerFromKMS(resourceID)
+	require.NoError(t, err, "Should successfully load AWS KMS signer")
+	require.NotNil(t, signer, "Signer should not be nil")
+
+	// Verify we can get the public key
+	pubKey := signer.Public()
+	require.NotNil(t, pubKey, "Public key should not be nil")
+
+	t.Logf("Successfully loaded AWS KMS signer: %T", pubKey)
+}
+
+func TestLoadSignerFromKMS_Azure_Integration(t *testing.T) {
+	resourceID := os.Getenv("AZURE_KMS_RESOURCE_ID")
+	if resourceID == "" {
+		t.Skip("Skipping Azure KMS integration test: AZURE_KMS_RESOURCE_ID not set")
+	}
+
+	signer, err := loadSignerFromKMS(resourceID)
+	require.NoError(t, err, "Should successfully load Azure KMS signer")
+	require.NotNil(t, signer, "Signer should not be nil")
+
+	// Verify we can get the public key
+	pubKey := signer.Public()
+	require.NotNil(t, pubKey, "Public key should not be nil")
+
+	t.Logf("Successfully loaded Azure KMS signer: %T", pubKey)
+}
+
+func TestLoadSignerFromKMS_HashiVault_Integration(t *testing.T) {
+	resourceID := os.Getenv("HASHIVAULT_KMS_RESOURCE_ID")
+	if resourceID == "" {
+		t.Skip("Skipping HashiCorp Vault KMS integration test: HASHIVAULT_KMS_RESOURCE_ID not set")
+	}
+
+	signer, err := loadSignerFromKMS(resourceID)
+	require.NoError(t, err, "Should successfully load HashiCorp Vault KMS signer")
+	require.NotNil(t, signer, "Signer should not be nil")
+
+	// Verify we can get the public key
+	pubKey := signer.Public()
+	require.NotNil(t, pubKey, "Public key should not be nil")
+
+	t.Logf("Successfully loaded HashiCorp Vault KMS signer: %T", pubKey)
+}
+
+func TestLoadSubtreeSigners_KMS_Integration(t *testing.T) {
+	resourceID := os.Getenv("GCP_KMS_RESOURCE_ID")
+	if resourceID == "" {
+		t.Skip("Skipping KMS subtree signers integration test: GCP_KMS_RESOURCE_ID not set")
+	}
+
+	// Test loading a subtree signer from GCP KMS
+	cfg := &config.FulcioConfig{
+		MTCSubtreeSigners: []config.SubtreeSignerConfig{
+			{
+				KeySource:     "kms",
+				KMSResourceID: resourceID,
+				Enabled:       true,
+			},
+		},
+	}
+
+	signers, err := LoadSubtreeSigners(cfg)
+	require.NoError(t, err, "Should successfully load KMS subtree signers")
+	require.Len(t, signers, 1, "Should load exactly one signer")
+
+	signer := signers[0]
+	assert.NotEmpty(t, signer.Algorithm(), "Algorithm should not be empty")
+	assert.NotEmpty(t, signer.KeyHint(), "Key hint should not be empty")
+
+	// Verify we can get the public key
+	pubKey, err := signer.PublicKey()
+	require.NoError(t, err, "Should return public key")
+	assert.NotNil(t, pubKey)
+
+	// Verify we can sign something
+	testSubtreeRoot := make([]byte, 32)
+	testLogID := make([]byte, 32)
+	for j := range testSubtreeRoot {
+		testSubtreeRoot[j] = byte(j)
+		testLogID[j] = byte(j + 100)
+	}
+
+	signature, err := signer.SignSubtree(testSubtreeRoot, 100, testLogID)
+	require.NoError(t, err, "Should be able to sign with KMS signer")
+	assert.NotEmpty(t, signature, "Signature should not be empty")
+
+	t.Logf("Successfully signed with KMS subtree signer")
+	t.Logf("  Algorithm: %s", signer.Algorithm())
+	t.Logf("  Key hint: %s", signer.KeyHint())
+	t.Logf("  Signature length: %d bytes", len(signature))
+}
+
+func TestLoadSubtreeSigners_MultiProvider_Integration(t *testing.T) {
+	gcpResourceID := os.Getenv("GCP_KMS_RESOURCE_ID")
+	awsResourceID := os.Getenv("AWS_KMS_RESOURCE_ID")
+
+	if gcpResourceID == "" || awsResourceID == "" {
+		t.Skip("Skipping multi-provider integration test: both GCP_KMS_RESOURCE_ID and AWS_KMS_RESOURCE_ID required")
+	}
+
+	// Test loading multiple subtree signers from different KMS providers
+	cfg := &config.FulcioConfig{
+		MTCSubtreeSigners: []config.SubtreeSignerConfig{
+			{
+				KeySource:     "kms",
+				KMSResourceID: gcpResourceID,
+				Enabled:       true,
+			},
+			{
+				KeySource:     "kms",
+				KMSResourceID: awsResourceID,
+				Enabled:       true,
+			},
+		},
+	}
+
+	signers, err := LoadSubtreeSigners(cfg)
+	require.NoError(t, err, "Should successfully load multiple KMS subtree signers")
+	require.Len(t, signers, 2, "Should load exactly two signers")
+
+	// Verify both signers work
+	for i, signer := range signers {
+		assert.NotEmpty(t, signer.Algorithm(), "Signer %d algorithm should not be empty", i)
+		assert.NotEmpty(t, signer.KeyHint(), "Signer %d key hint should not be empty", i)
+
+		// Test signing
+		testSubtreeRoot := make([]byte, 32)
+		testLogID := make([]byte, 32)
+		for j := range testSubtreeRoot {
+			testSubtreeRoot[j] = byte(j)
+			testLogID[j] = byte(j + 100)
+		}
+
+		signature, err := signer.SignSubtree(testSubtreeRoot, 100, testLogID)
+		require.NoError(t, err, "Signer %d should be able to sign", i)
+		assert.NotEmpty(t, signature, "Signer %d signature should not be empty", i)
+
+		t.Logf("Signer %d: %s (%s)", i, signer.Algorithm(), signer.KeyHint())
+	}
+
+	// Verify signatures are different (different keys)
+	testSubtreeRoot := make([]byte, 32)
+	testLogID := make([]byte, 32)
+	for j := range testSubtreeRoot {
+		testSubtreeRoot[j] = byte(j)
+		testLogID[j] = byte(j + 100)
+	}
+
+	sig1, err := signers[0].SignSubtree(testSubtreeRoot, 100, testLogID)
+	require.NoError(t, err)
+
+	sig2, err := signers[1].SignSubtree(testSubtreeRoot, 100, testLogID)
+	require.NoError(t, err)
+
+	assert.NotEqual(t, sig1, sig2, "Different KMS keys should produce different signatures")
+}

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package batching
+package rhbatching
 
 import (
 	"fmt"
@@ -37,6 +37,15 @@ type Config struct {
 	// Default: 30 seconds
 	RequestTimeout time.Duration
 
+	// MaxLeafBytes is the maximum number of bytes the canonical JSON body of a
+	// single transparency log entry may occupy after encoding. Batches of TBS entries
+	// are split into sub-batches before upload so that each sub-batch's canonical
+	// JSON body stays within this limit. The 65535-byte ceiling matches the
+	// maximum supported by both rekor-tiles and Trillian; the default leaves
+	// ~5 KB of headroom for fixed per-entry overhead (subtree sigs, hashes).
+	// Default: 60000
+	MaxLeafBytes int
+
 	// GracefulShutdownTimeout is how long to wait for pending batches during shutdown.
 	GracefulShutdownTimeout time.Duration
 
@@ -54,6 +63,7 @@ func NewConfig() *Config {
 		BatchSizeThreshold:      2500,
 		MaxQueueSize:            10000,
 		RequestTimeout:          30 * time.Second,
+		MaxLeafBytes:            60000,
 		GracefulShutdownTimeout: 30 * time.Second,
 		CleanupInterval:         1 * time.Minute,
 		CleanupTTL:              5 * time.Minute,
@@ -81,6 +91,13 @@ func (c *Config) WithMaxQueueSize(n int) *Config {
 // WithRequestTimeout sets the per-request timeout.
 func (c *Config) WithRequestTimeout(d time.Duration) *Config {
 	c.RequestTimeout = d
+	return c
+}
+
+// WithMaxLeafBytes sets the maximum canonical JSON size in bytes for a single
+// transparency log entry.
+func (c *Config) WithMaxLeafBytes(n int) *Config {
+	c.MaxLeafBytes = n
 	return c
 }
 
@@ -123,6 +140,13 @@ func (c *Config) Validate() error {
 	}
 	if c.MaxQueueSize < c.BatchSizeThreshold {
 		return fmt.Errorf("MaxQueueSize (%d) must be >= BatchSizeThreshold (%d)", c.MaxQueueSize, c.BatchSizeThreshold)
+	}
+
+	if c.MaxLeafBytes <= 0 {
+		return fmt.Errorf("MaxLeafBytes must be positive, got %d", c.MaxLeafBytes)
+	}
+	if c.MaxLeafBytes > 65535 {
+		return fmt.Errorf("MaxLeafBytes must be <= 65535 (transparency log leaf size limit), got %d", c.MaxLeafBytes)
 	}
 
 	if c.RequestTimeout <= 0 {

@@ -35,13 +35,13 @@ import (
 	grpc_recovery "github.com/grpc-ecosystem/go-grpc-middleware/recovery"
 	grpc_prometheus "github.com/grpc-ecosystem/go-grpc-prometheus"
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/sigstore/fulcio/pkg/batching"
 	"github.com/sigstore/fulcio/pkg/ca"
 	"github.com/sigstore/fulcio/pkg/config"
 	gw "github.com/sigstore/fulcio/pkg/generated/protobuf"
 	gw_legacy "github.com/sigstore/fulcio/pkg/generated/protobuf/legacy"
 	"github.com/sigstore/fulcio/pkg/identity"
 	"github.com/sigstore/fulcio/pkg/log"
+	"github.com/sigstore/fulcio/pkg/rhbatching"
 	"github.com/sigstore/fulcio/pkg/server"
 	"github.com/spf13/viper"
 	"goa.design/goa/v3/grpc/middleware"
@@ -60,7 +60,7 @@ type grpcServer struct {
 	grpcServerEndpoint string
 	caService          gw.CAServer
 	tlsCertWatcher     *fsnotify.Watcher
-	batchManager       *batching.BatchManager
+	rhBatchManager     *rhbatching.BatchManager
 }
 
 func PassFulcioConfigThruContext(cfg *config.FulcioConfig) grpc.UnaryServerInterceptor {
@@ -190,7 +190,7 @@ func createGRPCServer(cfg *config.FulcioConfig, ctClient *ctclient.LogClient, ba
 
 	myServer := grpc.NewServer(serverOpts...)
 
-	batchManager, err := setupMTCBatching(cfg)
+	batchManager, err := setupRHMTCBatching(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("failed to setup MTC batching: %w", err)
 	}
@@ -198,14 +198,17 @@ func createGRPCServer(cfg *config.FulcioConfig, ctClient *ctclient.LogClient, ba
 	var grpcCAServer server.GRPCCAServer
 	if hybridCA != nil {
 		log.Logger.Info("Using hybrid CA server with alternative signing key")
-		grpcCAServer = server.NewGRPCCAServerWithHybridAndBatching(ctClient, baseca, hybridCA, algorithmRegistry, ip, batchManager)
+		grpcCAServer = server.NewGRPCCAServerWithHybrid(ctClient, baseca, hybridCA, algorithmRegistry, ip)
 	} else {
-		grpcCAServer = server.NewGRPCCAServerWithBatching(ctClient, baseca, algorithmRegistry, ip, batchManager)
+		grpcCAServer = server.NewGRPCCAServer(ctClient, baseca, algorithmRegistry, ip)
 	}
 
 	health.RegisterHealthServer(myServer, grpcCAServer)
 	// Register your gRPC service implementations.
 	gw.RegisterCAServer(myServer, grpcCAServer)
+
+	rhMtcCAServer := server.NewGRPCRhMtcCAServer(batchManager, algorithmRegistry, ip)
+	gw.RegisterRhMtcCAServer(myServer, rhMtcCAServer)
 
 	grpcServerEndpoint := fmt.Sprintf("%s:%s", viper.GetString("grpc-host"), viper.GetString("grpc-port"))
 	return &grpcServer{myServer, grpcServerEndpoint, grpcCAServer, tlsCertWatcher, batchManager}, nil
@@ -235,9 +238,9 @@ func (g *grpcServer) startTCPListener(wg *sync.WaitGroup) {
 		<-sigint
 
 		// received an interrupt signal, shut down
-		if g.batchManager != nil {
+		if g.rhBatchManager != nil {
 			log.Logger.Info("stopping batch manager")
-			if err := g.batchManager.Stop(); err != nil {
+			if err := g.rhBatchManager.Stop(); err != nil {
 				log.Logger.Errorf("error stopping batch manager: %v", err)
 			}
 		}

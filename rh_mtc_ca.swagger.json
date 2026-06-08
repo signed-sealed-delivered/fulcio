@@ -1,0 +1,550 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "rh_mtc_ca.proto",
+    "version": "version not set"
+  },
+  "tags": [
+    {
+      "name": "RhMtcCA"
+    }
+  ],
+  "consumes": [
+    "application/json"
+  ],
+  "produces": [
+    "application/json"
+  ],
+  "paths": {
+    "/api/v2/rh/mtc/publicKeys": {
+      "get": {
+        "summary": "*\nReturns the MTC signing public keys for this Fulcio instance.\nClients use these keys to verify subtree signatures on MTC certificates.",
+        "operationId": "RhMtcCA_GetSigningKeys",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v2RhMtcPublicKeys"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "tags": [
+          "RhMtcCA"
+        ]
+      }
+    },
+    "/api/v2/rh/mtc/signingCert": {
+      "post": {
+        "summary": "*\nIssues a Merkle Tree Certificate for the given request.\nThe request is batched with other in-flight requests; the response is\nreturned once the batch has been processed and logged to Rekor.",
+        "operationId": "RhMtcCA_CreateMTCCertificate",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v2RhMtcCertificate"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/fulciov2CreateSigningCertificateRequest"
+            }
+          }
+        ],
+        "tags": [
+          "RhMtcCA"
+        ]
+      }
+    }
+  },
+  "definitions": {
+    "fulciov2CreateSigningCertificateRequest": {
+      "type": "object",
+      "properties": {
+        "credentials": {
+          "$ref": "#/definitions/v2Credentials",
+          "title": "Identity information about who possesses the private / public key pair presented"
+        },
+        "publicKeyRequest": {
+          "$ref": "#/definitions/v2PublicKeyRequest",
+          "description": "The public key to be stored in the requested certificate along with a signed\nchallenge as proof of possession of the private key."
+        },
+        "certificateSigningRequest": {
+          "type": "string",
+          "format": "byte",
+          "description": "Contains the public key to be stored in the requested certificate. All other CSR fields\nare ignored. Since the CSR is self-signed, it also acts as a proof of possession of\nthe private key.\n\nIn particular, the CSR's subject name is not verified, or tested for\ncompatibility with its specified X.509 name type (e.g. email address).",
+          "title": "PKCS#10 PEM-encoded certificate signing request"
+        }
+      },
+      "required": [
+        "credentials",
+        "publicKeyRequest",
+        "certificateSigningRequest"
+      ]
+    },
+    "fulciov2PublicKey": {
+      "type": "object",
+      "properties": {
+        "algorithm": {
+          "$ref": "#/definitions/v2PublicKeyAlgorithm",
+          "title": "The cryptographic algorithm to use with the key material"
+        },
+        "content": {
+          "type": "string",
+          "description": "PKIX, ASN.1 DER or PEM-encoded public key. PEM is typically\nof type PUBLIC KEY."
+        }
+      },
+      "required": [
+        "content"
+      ]
+    },
+    "protobufAny": {
+      "type": "object",
+      "properties": {
+        "@type": {
+          "type": "string",
+          "description": "A URL/resource name that uniquely identifies the type of the serialized\nprotocol buffer message. This string must contain at least\none \"/\" character. The last segment of the URL's path must represent\nthe fully qualified name of the type (as in\n`path/google.protobuf.Duration`). The name should be in a canonical form\n(e.g., leading \".\" is not accepted).\n\nIn practice, teams usually precompile into the binary all types that they\nexpect it to use in the context of Any. However, for URLs which use the\nscheme `http`, `https`, or no scheme, one can optionally set up a type\nserver that maps type URLs to message definitions as follows:\n\n* If no scheme is provided, `https` is assumed.\n* An HTTP GET on the URL must yield a [google.protobuf.Type][]\n  value in binary format, or produce an error.\n* Applications are allowed to cache lookup results based on the\n  URL, or have them precompiled into a binary to avoid any\n  lookup. Therefore, binary compatibility needs to be preserved\n  on changes to types. (Use versioned type names to manage\n  breaking changes.)\n\nNote: this functionality is not currently available in the official\nprotobuf release, and it is not used for type URLs beginning with\ntype.googleapis.com.\n\nSchemes other than `http`, `https` (or the empty scheme) might be\nused with implementation specific semantics."
+        }
+      },
+      "additionalProperties": {},
+      "description": "`Any` contains an arbitrary serialized protocol buffer message along with a\nURL that describes the type of the serialized message.\n\nProtobuf library provides support to pack/unpack Any values in the form\nof utility functions or additional generated methods of the Any type.\n\nExample 1: Pack and unpack a message in C++.\n\n    Foo foo = ...;\n    Any any;\n    any.PackFrom(foo);\n    ...\n    if (any.UnpackTo(\u0026foo)) {\n      ...\n    }\n\nExample 2: Pack and unpack a message in Java.\n\n    Foo foo = ...;\n    Any any = Any.pack(foo);\n    ...\n    if (any.is(Foo.class)) {\n      foo = any.unpack(Foo.class);\n    }\n    // or ...\n    if (any.isSameTypeAs(Foo.getDefaultInstance())) {\n      foo = any.unpack(Foo.getDefaultInstance());\n    }\n\nExample 3: Pack and unpack a message in Python.\n\n    foo = Foo(...)\n    any = Any()\n    any.Pack(foo)\n    ...\n    if any.Is(Foo.DESCRIPTOR):\n      any.Unpack(foo)\n      ...\n\nExample 4: Pack and unpack a message in Go\n\n     foo := \u0026pb.Foo{...}\n     any, err := anypb.New(foo)\n     if err != nil {\n       ...\n     }\n     ...\n     foo := \u0026pb.Foo{}\n     if err := any.UnmarshalTo(foo); err != nil {\n       ...\n     }\n\nThe pack methods provided by protobuf library will by default use\n'type.googleapis.com/full.type.name' as the type URL and the unpack\nmethods only use the fully qualified type name after the last '/'\nin the type URL, for example \"foo.bar.com/x/y.z\" will yield type\nname \"y.z\".\n\nJSON\n\nThe JSON representation of an `Any` value uses the regular\nrepresentation of the deserialized, embedded message, with an\nadditional field `@type` which contains the type URL. Example:\n\n    package google.profile;\n    message Person {\n      string first_name = 1;\n      string last_name = 2;\n    }\n\n    {\n      \"@type\": \"type.googleapis.com/google.profile.Person\",\n      \"firstName\": \u003cstring\u003e,\n      \"lastName\": \u003cstring\u003e\n    }\n\nIf the embedded message type is well-known and has a custom JSON\nrepresentation, that representation will be embedded adding a field\n`value` which holds the custom JSON in addition to the `@type`\nfield. Example (for message [google.protobuf.Duration][]):\n\n    {\n      \"@type\": \"type.googleapis.com/google.protobuf.Duration\",\n      \"value\": \"1.212s\"\n    }"
+    },
+    "rpcStatus": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "message": {
+          "type": "string"
+        },
+        "details": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/protobufAny"
+          }
+        }
+      }
+    },
+    "v2Credentials": {
+      "type": "object",
+      "properties": {
+        "oidcIdentityToken": {
+          "type": "string",
+          "title": "The OIDC token that identifies the caller"
+        }
+      }
+    },
+    "v2PublicKeyAlgorithm": {
+      "type": "string",
+      "enum": [
+        "PUBLIC_KEY_ALGORITHM_UNSPECIFIED",
+        "RSA_PSS",
+        "ECDSA",
+        "ED25519"
+      ],
+      "default": "PUBLIC_KEY_ALGORITHM_UNSPECIFIED"
+    },
+    "v2PublicKeyRequest": {
+      "type": "object",
+      "properties": {
+        "publicKey": {
+          "$ref": "#/definitions/fulciov2PublicKey",
+          "title": "The public key to be stored in the requested certificate"
+        },
+        "proofOfPossession": {
+          "type": "string",
+          "format": "byte",
+          "description": "This is a currently a signature over the `sub` claim from the OIDC identity token",
+          "title": "Proof that the client possesses the private key; must be verifiable by provided public key"
+        }
+      },
+      "required": [
+        "publicKey",
+        "proofOfPossession"
+      ]
+    },
+    "v2RhMtcAdditionalSignedEntryTimestamp": {
+      "type": "object",
+      "properties": {
+        "logId": {
+          "type": "string",
+          "description": "Hex-encoded SHA-256 hash of the DER-encoded public key of the signing log."
+        },
+        "signedEntryTimestamp": {
+          "type": "string",
+          "format": "byte"
+        }
+      },
+      "description": "RhMtcAdditionalSignedEntryTimestamp pairs a signed entry timestamp with the\nlog ID of the signer that produced it, for hybrid-mode transparency logs.",
+      "required": [
+        "logId",
+        "signedEntryTimestamp"
+      ]
+    },
+    "v2RhMtcBatchProof": {
+      "type": "object",
+      "properties": {
+        "certificateInclusionProof": {
+          "$ref": "#/definitions/v2RhMtcCertificateInclusionProof",
+          "description": "Proof that this certificate is included in the Fulcio batch."
+        },
+        "subtreeSignatures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v2RhMtcSubtreeSignature"
+          },
+          "description": "One or more signatures over the Fulcio batch subtree root.\nAlso present in the rhmtccommitment Rekor entry so clients can\nreconstruct the entry JSON to independently compute leaf_hash.\nAt least one MUST verify against a trusted MTC signing authority."
+        }
+      },
+      "description": "RhMtcBatchProof contains the Fulcio batch-specific proof material.\n\nVerification steps 1-3:\n 1. ComputeLeafHash(tbs_certificate_log_entry) -- produces this certificate's leaf hash\n 2. VerifyCertificateInclusionProof(leaf_hash, certificate_inclusion_proof) -- produces subtree_root\n 3. VerifySubtreeSignatures(subtree_root, subtree_signatures) -- Fulcio signed this batch",
+      "required": [
+        "certificateInclusionProof",
+        "subtreeSignatures"
+      ]
+    },
+    "v2RhMtcCertificate": {
+      "type": "object",
+      "properties": {
+        "tbsCertificateLogEntry": {
+          "$ref": "#/definitions/v2RhMtcTBSCertificateLogEntry"
+        },
+        "mtcProof": {
+          "$ref": "#/definitions/v2RhMtcProof"
+        }
+      },
+      "description": "RhMtcCertificate is a Merkle Tree Certificate containing a compact\ncertificate and all verification material.",
+      "required": [
+        "tbsCertificateLogEntry",
+        "mtcProof"
+      ]
+    },
+    "v2RhMtcCertificateInclusionProof": {
+      "type": "object",
+      "properties": {
+        "leafIndex": {
+          "type": "string",
+          "format": "int64",
+          "description": "The index of this certificate within the batch (0-based)."
+        },
+        "hashes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "byte"
+          }
+        }
+      },
+      "description": "RhMtcCertificateInclusionProof proves that a specific certificate is included\nin a Fulcio batch by providing the Merkle path from the certificate's leaf\nhash to the batch's subtree root.",
+      "required": [
+        "leafIndex",
+        "hashes"
+      ]
+    },
+    "v2RhMtcCheckpoint": {
+      "type": "object",
+      "properties": {
+        "envelope": {
+          "type": "string"
+        }
+      },
+      "description": "RhMtcCheckpoint is the signed log checkpoint from Rekor.",
+      "required": [
+        "envelope"
+      ]
+    },
+    "v2RhMtcExtension": {
+      "type": "object",
+      "properties": {
+        "oid": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string",
+          "format": "byte"
+        }
+      },
+      "description": "RhMtcExtension represents a certificate extension for OIDC claims and metadata.",
+      "required": [
+        "oid",
+        "value"
+      ]
+    },
+    "v2RhMtcInclusionPromise": {
+      "type": "object",
+      "properties": {
+        "signedEntryTimestamp": {
+          "type": "string",
+          "format": "byte"
+        },
+        "additionalSignedEntryTimestamps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v2RhMtcAdditionalSignedEntryTimestamp"
+          },
+          "description": "Additional signed entry timestamps from hybrid-mode transparency logs."
+        }
+      },
+      "description": "RhMtcInclusionPromise is the signed entry timestamp from Rekor.\nThis is Rekor's signature over (body, log_index, log_id, integrated_time).",
+      "required": [
+        "signedEntryTimestamp"
+      ]
+    },
+    "v2RhMtcLogProof": {
+      "type": "object",
+      "properties": {
+        "logIndex": {
+          "type": "string",
+          "format": "int64",
+          "description": "Index of the rhmtcbatch entry in the rekor-tiles transparency log."
+        },
+        "logId": {
+          "type": "string",
+          "format": "byte",
+          "description": "Identifier of the transparency log: SHA-256(DER-encoded primary signer public key)."
+        },
+        "inclusionHashes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "byte"
+          },
+          "description": "RFC 6962 Merkle inclusion proof hashes from the batch leaf to the root."
+        },
+        "rootHash": {
+          "type": "string",
+          "format": "byte",
+          "description": "The Merkle tree root hash at time of inclusion, from the signed checkpoint."
+        },
+        "treeSize": {
+          "type": "string",
+          "format": "int64",
+          "description": "The log tree size at time of inclusion."
+        },
+        "checkpoint": {
+          "$ref": "#/definitions/v2RhMtcCheckpoint",
+          "description": "The multi-signature signed-note checkpoint from the rekor-tiles log.\nMay carry both classical (ECDSA) and post-quantum (ML-DSA) signatures."
+        },
+        "leafHash": {
+          "type": "string",
+          "format": "byte",
+          "description": "RFC 6962 leaf hash of the rhmtcbatch entry: SHA-256(0x00 || batch_bytes)."
+        },
+        "integratedTime": {
+          "type": "string",
+          "format": "int64",
+          "description": "The UNIX timestamp when the commitment entry was integrated into the log.\nRequired to reconstruct and verify the Signed Entry Timestamp (SET)."
+        },
+        "inclusionPromise": {
+          "$ref": "#/definitions/v2RhMtcInclusionPromise",
+          "description": "Signed Entry Timestamps (SETs) from Rekor v1, present when the transparency\nlog issues SETs synchronously (Rekor v1 hybrid mode). Absent for rekor-tiles."
+        }
+      },
+      "description": "RhMtcLogProof contains the rekor-tiles transparency log proof material.\n\nVerification steps 4-6:\n 4. leaf_hash = SHA-256(0x00 || batch_bytes)\n 5. VerifyInclusionProof(leaf_hash, inclusion_hashes, root_hash) -- proves batch is in the log\n 6. VerifyCheckpoint(checkpoint, root_hash) -- a trusted cosigner signed this tree state",
+      "required": [
+        "logIndex",
+        "logId",
+        "inclusionHashes",
+        "rootHash",
+        "treeSize",
+        "checkpoint",
+        "leafHash"
+      ]
+    },
+    "v2RhMtcMonitoringRef": {
+      "type": "object",
+      "properties": {
+        "logIndex": {
+          "type": "string",
+          "format": "int64",
+          "description": "Log index of the rhmtcmonitoring entry."
+        },
+        "logId": {
+          "type": "string",
+          "format": "byte",
+          "description": "Identifier of the monitoring log."
+        },
+        "logOrigin": {
+          "type": "string",
+          "description": "Origin string of the monitoring log (first line of its checkpoint)."
+        },
+        "leafHash": {
+          "type": "string",
+          "format": "byte",
+          "description": "RFC 6962 leaf hash of the rhmtcmonitoring entry: SHA-256(0x00 || batch_bytes)."
+        }
+      },
+      "description": "RhMtcMonitoringRef identifies the rhmtcmonitoring entry in the monitoring log.\nThe log_index, log_id, and leaf_hash are included verbatim in the SubtreeSignature\nsigned message, cryptographically binding each subtree signature to this entry.",
+      "required": [
+        "logIndex",
+        "logId",
+        "leafHash"
+      ]
+    },
+    "v2RhMtcProof": {
+      "type": "object",
+      "properties": {
+        "batchProof": {
+          "$ref": "#/definitions/v2RhMtcBatchProof",
+          "description": "Fulcio batch proof: certificate position and subtree signatures."
+        },
+        "logProof": {
+          "$ref": "#/definitions/v2RhMtcLogProof",
+          "description": "Transparency log proof: inclusion proof and checkpoint from the commitment log."
+        },
+        "monitoringRef": {
+          "$ref": "#/definitions/v2RhMtcMonitoringRef",
+          "description": "Reference to the monitoring log entry that contains the full TBS batch data."
+        }
+      },
+      "description": "RhMtcProof contains all verification material for a Merkle Tree Certificate.",
+      "required": [
+        "batchProof",
+        "logProof",
+        "monitoringRef"
+      ]
+    },
+    "v2RhMtcPublicKey": {
+      "type": "object",
+      "properties": {
+        "publicKeyPem": {
+          "type": "string",
+          "description": "PEM-encoded PKIX public key."
+        },
+        "algorithm": {
+          "type": "string",
+          "description": "Signature algorithm used with this key."
+        },
+        "keyHint": {
+          "type": "string",
+          "description": "Key hint: hex-encoded first 4 bytes of SHA-256(DER-encoded public key)."
+        }
+      },
+      "description": "RhMtcPublicKey is a single MTC signing public key with metadata."
+    },
+    "v2RhMtcPublicKeys": {
+      "type": "object",
+      "properties": {
+        "publicKeys": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v2RhMtcPublicKey"
+          },
+          "description": "The public keys used to sign MTC subtree roots.\nClients MUST trust at least one of these keys to verify MTC certificates."
+        }
+      },
+      "description": "RhMtcPublicKeys contains the MTC signing public keys for this Fulcio instance."
+    },
+    "v2RhMtcSubtreeSignature": {
+      "type": "object",
+      "properties": {
+        "algorithm": {
+          "type": "string"
+        },
+        "signature": {
+          "type": "string",
+          "format": "byte"
+        },
+        "subtreeRoot": {
+          "type": "string",
+          "format": "byte"
+        },
+        "treeSize": {
+          "type": "string",
+          "format": "int64",
+          "description": "Number of leaf nodes (equal to end - start for full-batch subtrees)."
+        },
+        "keyHint": {
+          "type": "string"
+        },
+        "start": {
+          "type": "string",
+          "format": "int64",
+          "description": "Start index (inclusive) of the subtree range [start, end)."
+        },
+        "end": {
+          "type": "string",
+          "format": "int64",
+          "description": "End index (exclusive) of the subtree range [start, end)."
+        }
+      },
+      "title": "RhMtcSubtreeSignature is a signature over a Merkle subtree root.\nThe signed message follows the IETF MTCSubtreeSignatureInput format:\n  \"mtc-subtree/v1\\n\\0\" || cosigner_id || log_id || start || end || hash",
+      "required": [
+        "algorithm",
+        "signature",
+        "subtreeRoot",
+        "treeSize",
+        "start",
+        "end"
+      ]
+    },
+    "v2RhMtcTBSCertificateLogEntry": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "string"
+        },
+        "extensions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v2RhMtcExtension"
+          }
+        },
+        "pubKeyHash": {
+          "type": "string",
+          "format": "byte",
+          "description": "SHA-256 hash of the SubjectPublicKeyInfo (PKIX/DER-encoded) public key."
+        },
+        "notBefore": {
+          "type": "string",
+          "format": "int64"
+        },
+        "notAfter": {
+          "type": "string",
+          "format": "int64"
+        },
+        "issuer": {
+          "type": "string",
+          "format": "byte",
+          "description": "Identifies the Fulcio CA that issued this certificate batch.\nComputed as SHA-256(DER-encoded public key) of the CA's first configured\nsubtree signing key. Corresponds to the `issuer` field in the IETF MTC draft."
+        },
+        "subjectPublicKeyAlgorithm": {
+          "type": "string",
+          "format": "byte",
+          "description": "DER-encoded OID for the subject's public key algorithm.\nCorresponds to subject_public_key_algorithm in the IETF MTC draft."
+        }
+      },
+      "description": "RhMtcTBSCertificateLogEntry is the compact certificate format for MTC batching.\nField layout aligns with the IETF draft-ietf-plants-merkle-tree-certs\nTBSCertificateLogEntry structure.",
+      "required": [
+        "subject",
+        "pubKeyHash",
+        "notBefore",
+        "notAfter",
+        "issuer",
+        "subjectPublicKeyAlgorithm"
+      ]
+    }
+  }
+}

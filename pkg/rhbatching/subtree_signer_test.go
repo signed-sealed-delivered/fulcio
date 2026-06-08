@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package batching
+package rhbatching
 
 import (
 	"crypto"
@@ -23,7 +23,7 @@ import (
 	"crypto/rsa"
 	"testing"
 
-	"github.com/sigstore/sigstore-go/pkg/mtc"
+	"github.com/sigstore/sigstore-go/pkg/rhmtc"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -48,8 +48,8 @@ func testSubtreeSignerAlgorithmDetection(t *testing.T, tests []subtreeSignerAlgo
 			require.NotNil(t, impl)
 
 			assert.Equal(t, tt.wantAlgorithm, impl.Algorithm())
-			assert.NotEmpty(t, impl.KeyHint(), "KeyHint should not be empty")
-			assert.Len(t, impl.KeyHint(), 4, "KeyHint should be 4 bytes")
+			assert.NotEmpty(t, impl.CosignerKey().Hint(), "KeyHint should not be empty")
+			assert.Len(t, impl.CosignerKey().Hint(), 4, "KeyHint should be 4 bytes")
 		})
 	}
 }
@@ -126,6 +126,8 @@ func testSubtreeSignerSignAndVerifyAllAlgorithms(t *testing.T, tests []subtreeSi
 	for i := range logID {
 		logID[i] = byte(i + 100)
 	}
+	monitoringLogID := make([]byte, 32)
+	monitoringLeafHash := make([]byte, 32)
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -136,21 +138,31 @@ func testSubtreeSignerSignAndVerifyAllAlgorithms(t *testing.T, tests []subtreeSi
 			require.NoError(t, err)
 
 			treeSize := int64(2500)
+			params := SubtreeSigningParams{
+				SubtreeRoot:        subtreeRoot,
+				Start:              0,
+				End:                treeSize,
+				LogID:              logID,
+				MonitoringLogID:    monitoringLogID,
+				MonitoringLogIndex: 0,
+				MonitoringLeafHash: monitoringLeafHash,
+			}
 
-			signature, err := signer.SignSubtree(subtreeRoot, treeSize, logID)
+			signature, err := signer.SignSubtree(params)
 			require.NoError(t, err)
 			require.NotEmpty(t, signature)
 
-			message, err := mtc.ConstructSubtreeMessage(subtreeRoot, treeSize, logID)
+			message, err := rhmtc.ConstructSubtreeMessage(subtreeRoot, 0, treeSize, signer.CosignerKey().ID(), logID, monitoringLogID, 0, monitoringLeafHash)
 			require.NoError(t, err)
 
+			// For ECDSA/RSA: digest = nativeHash(message). For Ed25519/raw-byte algorithms: digest = message itself.
 			var digest []byte
-			if signer.hashFunction == crypto.Hash(0) {
-				digest = nil
+			if signer.HashFunction() == crypto.Hash(0) {
+				digest = message
 			} else {
-				hasher := signer.hashFunction.New()
-				hasher.Write(message)
-				digest = hasher.Sum(nil)
+				h := signer.HashFunction().New()
+				h.Write(message)
+				digest = h.Sum(nil)
 			}
 
 			publicKey, err := signer.PublicKey()
@@ -180,8 +192,12 @@ func TestSubtreeSignerSignAndVerifyAllAlgorithms(t *testing.T) {
 				return ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 			},
 			verifyFn: func(publicKey crypto.PublicKey, message, digest, signature []byte) bool {
+				// P-384 uses SHA-384 as its native hash, not SHA-256.
+				h := crypto.SHA384.New()
+				h.Write(message)
+				d := h.Sum(nil)
 				pk := publicKey.(*ecdsa.PublicKey)
-				return ecdsa.VerifyASN1(pk, digest, signature)
+				return ecdsa.VerifyASN1(pk, d, signature)
 			},
 		},
 		{
@@ -201,9 +217,10 @@ func TestSubtreeSignerSignAndVerifyAllAlgorithms(t *testing.T) {
 				_, priv, err := ed25519.GenerateKey(rand.Reader)
 				return priv, err
 			},
+			// Ed25519 signs the raw message directly (digest == message for hash(0) algorithms).
 			verifyFn: func(publicKey crypto.PublicKey, message, digest, signature []byte) bool {
 				pk := publicKey.(ed25519.PublicKey)
-				return ed25519.Verify(pk, message, signature)
+				return ed25519.Verify(pk, digest, signature)
 			},
 		},
 	}

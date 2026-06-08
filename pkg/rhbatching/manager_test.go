@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package batching
+package rhbatching
 
 import (
 	"context"
@@ -50,7 +50,7 @@ func (m *mockProcessor) ProcessBatch(ctx context.Context, requests []*BatchReque
 	for _, req := range requests {
 		if req.ResponseChan != nil {
 			req.ResponseChan <- &BatchResponse{
-				Certificate: &protobuf.MTCCertificate{},
+				Certificate: &protobuf.RhMtcCertificate{},
 				Error:       nil,
 			}
 		}

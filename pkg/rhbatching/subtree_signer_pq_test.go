@@ -14,13 +14,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package batching
+package rhbatching
 
 import (
 	"crypto"
 	"testing"
 
-	"github.com/sigstore/sigstore-go/pkg/mtc"
+	"github.com/sigstore/sigstore-go/pkg/rhmtc"
 	"github.com/sigstore/sigstore/pkg/pqcrypto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -56,12 +56,13 @@ func TestSubtreeSignerSignAndVerifyPQ(t *testing.T) {
 				priv, _, err := pqcrypto.GenerateMLDSAKeyPair(pqcrypto.MLDSA65Algorithm)
 				return priv, err
 			},
+			// ML-DSA signs SHA-256(message) as raw bytes; verify against digest.
 			verifyFn: func(publicKey crypto.PublicKey, message, digest, signature []byte) bool {
 				pk, ok := publicKey.(*pqcrypto.PQPublicKey)
 				if !ok {
 					return false
 				}
-				return pk.Verify(message, signature)
+				return pk.Verify(digest, signature)
 			},
 		},
 		{
@@ -70,12 +71,13 @@ func TestSubtreeSignerSignAndVerifyPQ(t *testing.T) {
 				priv, _, err := pqcrypto.GenerateMLDSAKeyPair(pqcrypto.MLDSA87Algorithm)
 				return priv, err
 			},
+			// ML-DSA signs SHA-256(message) as raw bytes; verify against digest.
 			verifyFn: func(publicKey crypto.PublicKey, message, digest, signature []byte) bool {
 				pk, ok := publicKey.(*pqcrypto.PQPublicKey)
 				if !ok {
 					return false
 				}
-				return pk.Verify(message, signature)
+				return pk.Verify(digest, signature)
 			},
 		},
 	}
@@ -91,8 +93,8 @@ func TestSubtreeSignerWithMLDSA65(t *testing.T) {
 	require.NotNil(t, signer)
 
 	assert.Equal(t, "ML_DSA_65", signer.Algorithm())
-	assert.NotEmpty(t, signer.KeyHint())
-	assert.Len(t, signer.KeyHint(), 4)
+	assert.NotEmpty(t, signer.CosignerKey().Hint())
+	assert.Len(t, signer.CosignerKey().Hint(), 4)
 
 	subtreeRoot := make([]byte, 32)
 	for i := range subtreeRoot {
@@ -102,13 +104,24 @@ func TestSubtreeSignerWithMLDSA65(t *testing.T) {
 	for i := range logID {
 		logID[i] = byte(i + 100)
 	}
+	monitoringLogID := make([]byte, 32)
+	monitoringLeafHash := make([]byte, 32)
 
-	signature, err := signer.SignSubtree(subtreeRoot, 2500, logID)
+	pqParams65 := SubtreeSigningParams{
+		SubtreeRoot:        subtreeRoot,
+		Start:              0,
+		End:                2500,
+		LogID:              logID,
+		MonitoringLogID:    monitoringLogID,
+		MonitoringLogIndex: 0,
+		MonitoringLeafHash: monitoringLeafHash,
+	}
+	signature, err := signer.SignSubtree(pqParams65)
 	require.NoError(t, err)
 	require.NotEmpty(t, signature)
 	assert.Len(t, signature, pqcrypto.MLDSA65SignatureSize)
 
-	message, err := mtc.ConstructSubtreeMessage(subtreeRoot, 2500, logID)
+	message, err := rhmtc.ConstructSubtreeMessage(subtreeRoot, 0, 2500, signer.CosignerKey().ID(), logID, monitoringLogID, 0, monitoringLeafHash)
 	require.NoError(t, err)
 
 	pubKey, err := signer.PublicKey()
@@ -128,8 +141,8 @@ func TestSubtreeSignerWithMLDSA87(t *testing.T) {
 	require.NotNil(t, signer)
 
 	assert.Equal(t, "ML_DSA_87", signer.Algorithm())
-	assert.NotEmpty(t, signer.KeyHint())
-	assert.Len(t, signer.KeyHint(), 4)
+	assert.NotEmpty(t, signer.CosignerKey().Hint())
+	assert.Len(t, signer.CosignerKey().Hint(), 4)
 
 	subtreeRoot := make([]byte, 32)
 	for i := range subtreeRoot {
@@ -139,13 +152,24 @@ func TestSubtreeSignerWithMLDSA87(t *testing.T) {
 	for i := range logID {
 		logID[i] = byte(i + 100)
 	}
+	monitoringLogID := make([]byte, 32)
+	monitoringLeafHash := make([]byte, 32)
 
-	signature, err := signer.SignSubtree(subtreeRoot, 2500, logID)
+	pqParams87 := SubtreeSigningParams{
+		SubtreeRoot:        subtreeRoot,
+		Start:              0,
+		End:                2500,
+		LogID:              logID,
+		MonitoringLogID:    monitoringLogID,
+		MonitoringLogIndex: 0,
+		MonitoringLeafHash: monitoringLeafHash,
+	}
+	signature, err := signer.SignSubtree(pqParams87)
 	require.NoError(t, err)
 	require.NotEmpty(t, signature)
 	assert.Len(t, signature, pqcrypto.MLDSA87SignatureSize)
 
-	message, err := mtc.ConstructSubtreeMessage(subtreeRoot, 2500, logID)
+	message, err := rhmtc.ConstructSubtreeMessage(subtreeRoot, 0, 2500, signer.CosignerKey().ID(), logID, monitoringLogID, 0, monitoringLeafHash)
 	require.NoError(t, err)
 
 	pubKey, err := signer.PublicKey()
@@ -169,7 +193,7 @@ func TestSubtreeSignerMLDSAKeyHintUniqueness(t *testing.T) {
 	signer2, err := NewSubtreeSigner(priv2)
 	require.NoError(t, err)
 
-	assert.NotEqual(t, signer1.KeyHint(), signer2.KeyHint(),
+	assert.NotEqual(t, signer1.CosignerKey().HintString(), signer2.CosignerKey().HintString(),
 		"Different ML-DSA keys should have different key hints")
 }
 
@@ -189,10 +213,19 @@ func TestSubtreeSignerMLDSADeterministicSignatures(t *testing.T) {
 		logID[i] = byte(i + 100)
 	}
 
-	sig1, err := signer.SignSubtree(subtreeRoot, 2500, logID)
+	detParams := SubtreeSigningParams{
+		SubtreeRoot:        subtreeRoot,
+		Start:              0,
+		End:                2500,
+		LogID:              logID,
+		MonitoringLogID:    make([]byte, 32),
+		MonitoringLogIndex: 0,
+		MonitoringLeafHash: make([]byte, 32),
+	}
+	sig1, err := signer.SignSubtree(detParams)
 	require.NoError(t, err)
 
-	sig2, err := signer.SignSubtree(subtreeRoot, 2500, logID)
+	sig2, err := signer.SignSubtree(detParams)
 	require.NoError(t, err)
 
 	// ML-DSA is deterministic, so same input should produce same output

@@ -1,4 +1,4 @@
-// Copyright 2025 The Sigstore Authors.
+// Copyright 2026 The Sigstore Authors.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,23 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package ca
+package rhbatching
 
-import (
-	"crypto"
-	"crypto/sha256"
-	"fmt"
-
-	"github.com/sigstore/sigstore/pkg/cryptoutils"
-)
-
-// HashPublicKey computes SHA-256(DER encoded public key).
-func HashPublicKey(publicKey crypto.PublicKey) ([]byte, error) {
-	pkixBytes, err := cryptoutils.MarshalPublicKeyToDER(publicKey)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal public key to DER: %w", err)
-	}
-
-	hash := sha256.Sum256(pkixBytes)
-	return hash[:], nil
+// rekorProposedEntry is the top-level structure POSTed to Rekor's entry API.
+type rekorProposedEntry[T any] struct {
+	APIVersion string `json:"apiVersion"`
+	Kind       string `json:"kind"`
+	Spec       T      `json:"spec"`
 }

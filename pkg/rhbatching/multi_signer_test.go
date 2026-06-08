@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package batching
+package rhbatching
 
 import (
 	"crypto/ecdsa"
@@ -107,7 +107,7 @@ func TestLoadSubtreeSigners(t *testing.T) {
 
 				for i, signer := range signers {
 					assert.NotEmpty(t, signer.Algorithm(), "Signer %d algorithm should not be empty", i)
-					assert.NotEmpty(t, signer.KeyHint(), "Signer %d key hint should not be empty", i)
+					assert.NotEmpty(t, signer.CosignerKey().ID()[:4], "Signer %d key hint should not be empty", i)
 
 					pubKey, err := signer.PublicKey()
 					require.NoError(t, err, "Signer %d should return public key", i)
@@ -119,7 +119,17 @@ func TestLoadSubtreeSigners(t *testing.T) {
 						testSubtreeRoot[j] = byte(j)
 						testLogID[j] = byte(j + 100)
 					}
-					signature, err := signer.SignSubtree(testSubtreeRoot, 100, testLogID)
+					testMonitoringLogID := make([]byte, 32)
+					testMonitoringLeafHash := make([]byte, 32)
+					signature, err := signer.SignSubtree(SubtreeSigningParams{
+						SubtreeRoot:        testSubtreeRoot,
+						Start:              0,
+						End:                100,
+						LogID:              testLogID,
+						MonitoringLogID:    testMonitoringLogID,
+						MonitoringLogIndex: 0,
+						MonitoringLeafHash: testMonitoringLeafHash,
+					})
 					require.NoError(t, err, "Signer %d should be able to sign", i)
 					assert.NotEmpty(t, signature)
 				}
@@ -159,7 +169,7 @@ func TestLoadSubtreeSigners_MultipleSigners(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, signers, 2)
 
-	assert.NotEqual(t, signers[0].KeyHint(), signers[1].KeyHint(), "Different keys should have different hints")
+	assert.NotEqual(t, signers[0].CosignerKey().HintString(), signers[1].CosignerKey().HintString(), "Different keys should have different hints")
 
 	testSubtreeRoot := make([]byte, 32)
 	testLogID := make([]byte, 32)
@@ -168,11 +178,23 @@ func TestLoadSubtreeSigners_MultipleSigners(t *testing.T) {
 		testLogID[j] = byte(j + 100)
 	}
 
-	sig1, err := signers[0].SignSubtree(testSubtreeRoot, 100, testLogID)
+	testMonitoringLogID := make([]byte, 32)
+	testMonitoringLeafHash := make([]byte, 32)
+	params := SubtreeSigningParams{
+		SubtreeRoot:        testSubtreeRoot,
+		Start:              0,
+		End:                100,
+		LogID:              testLogID,
+		MonitoringLogID:    testMonitoringLogID,
+		MonitoringLogIndex: 0,
+		MonitoringLeafHash: testMonitoringLeafHash,
+	}
+
+	sig1, err := signers[0].SignSubtree(params)
 	require.NoError(t, err)
 	assert.NotEmpty(t, sig1)
 
-	sig2, err := signers[1].SignSubtree(testSubtreeRoot, 100, testLogID)
+	sig2, err := signers[1].SignSubtree(params)
 	require.NoError(t, err)
 	assert.NotEmpty(t, sig2)
 
