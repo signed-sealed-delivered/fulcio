@@ -19,7 +19,6 @@ import (
 	"bytes"
 	"context"
 	"crypto"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"strings"
@@ -104,7 +103,7 @@ func ParsePublicKey(encodedPubKey string) (crypto.PublicKey, error) {
 	publicKey, err := cryptoutils.UnmarshalPEMToPublicKey([]byte(encodedPubKey))
 	if err != nil {
 		// try to unmarshal as DER
-		publicKey, err = x509.ParsePKIXPublicKey([]byte(encodedPubKey))
+		publicKey, err = cryptoutils.UnmarshalDERToPublicKey([]byte(encodedPubKey))
 		if err != nil {
 			return nil, errors.New("error parsing PEM or DER encoded public key")
 		}

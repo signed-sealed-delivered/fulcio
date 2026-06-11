@@ -123,15 +123,7 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().String("grpc-tls-key", "", "the private key file to use for secure connections (without passphrase) - only applies to grpc-port")
 	cmd.Flags().Duration("idle-connection-timeout", 30*time.Second, "The time allowed for connections (HTTP or gRPC) to go idle before being closed by the server")
 	cmd.Flags().String("ct-log.tls-ca-cert", "", "Path to TLS CA certificate used to connect to ct-log")
-	cmd.Flags().StringSlice("client-signing-algorithms", buildDefaultClientSigningAlgorithms([]v1.PublicKeyDetails{
-		v1.PublicKeyDetails_PKIX_ECDSA_P256_SHA_256,
-		v1.PublicKeyDetails_PKIX_ECDSA_P384_SHA_384,
-		v1.PublicKeyDetails_PKIX_ECDSA_P521_SHA_512,
-		v1.PublicKeyDetails_PKIX_RSA_PKCS1V15_2048_SHA256,
-		v1.PublicKeyDetails_PKIX_RSA_PKCS1V15_3072_SHA256,
-		v1.PublicKeyDetails_PKIX_RSA_PKCS1V15_4096_SHA256,
-		v1.PublicKeyDetails_PKIX_ED25519,
-	}), "the list of allowed client signing algorithms")
+	cmd.Flags().StringSlice("client-signing-algorithms", buildDefaultClientSigningAlgorithms(signature.SupportedSignatureAlgorithms()), "the list of allowed client signing algorithms")
 
 	// convert "http-host" flag to "host" and "http-port" flag to be "port"
 	cmd.Flags().SetNormalizeFunc(func(_ *pflag.FlagSet, name string) pflag.NormalizedName {
