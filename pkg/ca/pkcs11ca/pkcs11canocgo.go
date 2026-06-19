@@ -18,6 +18,7 @@
 package pkcs11ca
 
 import (
+	"crypto"
 	"errors"
 
 	"github.com/sigstore/fulcio/pkg/ca/baseca"
@@ -36,5 +37,11 @@ type Params struct {
 // NewPKCS11CA is a placeholder for erroring with a meaningful message if the
 // binary has been built with CGO_ENABLED=0 tags.
 func NewPKCS11CA(params Params) (*PKCS11CA, error) {
+	return nil, errors.New("binary has been built with no cgo support, PKCS11 not supported")
+}
+
+// NewSigner is a placeholder for erroring with a meaningful message if the
+// binary has been built with CGO_ENABLED=0 tags.
+func NewSigner(_, _ string) (crypto.Signer, error) {
 	return nil, errors.New("binary has been built with no cgo support, PKCS11 not supported")
 }

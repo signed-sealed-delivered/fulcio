@@ -18,14 +18,18 @@ ENV APP_ROOT=/opt/app-root
 ENV GOPATH=$APP_ROOT
 
 WORKDIR $APP_ROOT/src/
-ADD go.mod go.sum $APP_ROOT/src/
+
+# Copy local replace dependency
+COPY sigstore/ $APP_ROOT/src/../sigstore/
+
+ADD fulcio/go.mod fulcio/go.sum $APP_ROOT/src/
 RUN go mod download
 
 # Add source code
-ADD ./ $APP_ROOT/src/
+ADD fulcio/ $APP_ROOT/src/
 
-RUN go build -o server main.go
-RUN CGO_ENABLED=1 go build -gcflags "all=-N -l" -o server_debug main.go
+RUN go build -tags pq_circl -o server main.go
+RUN CGO_ENABLED=1 go build -tags pq_circl -gcflags "all=-N -l" -o server_debug main.go
 
 # Multi-Stage production build
 FROM golang:1.26.3@sha256:2d6c80227255c3112a4d08e67ba98e58efd3846daf15d9d7d4c389565d881b1a AS deploy

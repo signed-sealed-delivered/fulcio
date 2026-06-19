@@ -28,3 +28,11 @@ type EmbeddedSCTCA interface {
 	CreatePrecertificate(context.Context, identity.Principal, crypto.PublicKey) (*CodeSigningPreCertificate, error)
 	IssueFinalCertificate(ctx context.Context, precert *CodeSigningPreCertificate, sct *ct.SignedCertificateTimestamp) (*CodeSigningCertificate, error)
 }
+
+// DualKeyEmbeddedSCTCA extends EmbeddedSCTCA with dual-key pre-certificate support.
+// The alt public key is embedded in SubjectAltPublicKeyInfo (OID 2.5.29.72) in the
+// pre-cert.
+type DualKeyEmbeddedSCTCA interface {
+	EmbeddedSCTCA
+	CreateDualKeyPrecertificate(ctx context.Context, principal identity.Principal, publicKey, altPublicKey crypto.PublicKey) (*CodeSigningPreCertificate, error)
+}

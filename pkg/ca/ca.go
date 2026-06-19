@@ -30,3 +30,11 @@ type CertificateAuthority interface {
 	TrustBundle(ctx context.Context) ([][]*x509.Certificate, error)
 	Close() error
 }
+
+// DualKeyCertificateAuthority extends CertificateAuthority with support for
+// ITU-T X.509 (2019) clause 9.8 dual-key certificates, where both the subject's
+// primary and alternative public keys are bound to the same identity.
+type DualKeyCertificateAuthority interface {
+	CertificateAuthority
+	CreateDualKeyCertificate(ctx context.Context, principal identity.Principal, publicKey, altPublicKey crypto.PublicKey) (*CodeSigningCertificate, error)
+}

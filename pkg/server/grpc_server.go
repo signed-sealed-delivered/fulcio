@@ -68,9 +68,13 @@ type grpcaCAServer struct {
 	identity.IssuerPool
 }
 
-func (g *grpcaCAServer) CreateSigningCertificate(ctx context.Context, request *fulciogrpc.CreateSigningCertificateRequest) (*fulciogrpc.SigningCertificate, error) {
-	logger := log.ContextLogger(ctx)
-
+// validateCertificateRequest authenticates the OIDC token, verifies proof of
+// possession of the private key(s), and checks the algorithm is permitted.
+// Returns the authenticated principal, the primary public key, and the optional
+// alternative public key.
+func validateCertificateRequest(ctx context.Context, request *fulciogrpc.CreateSigningCertificateRequest,
+	issuerPool identity.IssuerPool, algorithmRegistry *signature.AlgorithmRegistryConfig,
+) (identity.Principal, crypto.PublicKey, crypto.PublicKey, error) {
 	// OIDC token either is passed in gRPC field or was extracted from HTTP headers
 	token := ""
 	if request.Credentials != nil {
@@ -87,84 +91,120 @@ func (g *grpcaCAServer) CreateSigningCertificate(ctx context.Context, request *f
 	}
 
 	// Authenticate OIDC ID token by checking signature
-	principal, err := g.Authenticate(ctx, token)
+	principal, err := issuerPool.Authenticate(ctx, token)
 	if err != nil {
-		return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, invalidIdentityToken)
+		return nil, nil, nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, invalidIdentityToken)
 	}
 
 	var publicKey crypto.PublicKey
-	var hashFunc crypto.Hash
 	// Verify caller is in possession of their private key and extract
 	// public key from request.
 	if len(request.GetCertificateSigningRequest()) > 0 {
 		// Option 1: Verify CSR
+		// single key only; alt key not supported via CSR path
 		csr, err := cryptoutils.ParseCSR(request.GetCertificateSigningRequest())
 		if err != nil {
-			return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, invalidCSR)
+			return nil, nil, nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, invalidCSR)
 		}
 
 		// Parse public key and check for weak key parameters
 		publicKey = csr.PublicKey
 		if err := goodkey.ValidatePubKey(publicKey); err != nil {
-			return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, insecurePublicKey)
+			return nil, nil, nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, insecurePublicKey)
 		}
 
 		if err := csr.CheckSignature(); err != nil {
-			return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, invalidSignature)
+			return nil, nil, nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, invalidSignature)
 		}
 
-		hashFunc, err = getHashFuncForSignatureAlgorithm(csr.SignatureAlgorithm)
+		hashFunc, err := getHashFuncForSignatureAlgorithm(csr.SignatureAlgorithm)
 		if err != nil {
-			return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, err.Error())
+			return nil, nil, nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, err.Error())
+		}
+		isPermitted, err := algorithmRegistry.IsAlgorithmPermitted(publicKey, hashFunc)
+		if err != nil {
+			return nil, nil, nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, err.Error())
+		}
+		if !isPermitted {
+			err = fmt.Errorf("signing algorithm not permitted: %T", publicKey)
+			return nil, nil, nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, err.Error())
 		}
 	} else {
-		// Option 2: Check the signature for proof of possession of a private key
+		// Option 2: Check the signature for proof of possession of the primary private key
 		var (
 			pubKeyContent     string
 			proofOfPossession []byte
-			err               error
 		)
-		if request.GetPublicKeyRequest() != nil {
-			if request.GetPublicKeyRequest().PublicKey != nil {
-				pubKeyContent = request.GetPublicKeyRequest().PublicKey.Content
+		if pkr := request.GetPublicKeyRequest(); pkr != nil {
+			if pkr.PublicKey != nil {
+				pubKeyContent = pkr.PublicKey.Content
 			}
-			proofOfPossession = request.GetPublicKeyRequest().ProofOfPossession
+			proofOfPossession = pkr.ProofOfPossession
 		}
-
-		// Parse public key and check for weak parameters
-		publicKey, err = challenges.ParsePublicKey(pubKeyContent)
+		var err error
+		publicKey, err = parseAndVerifyPublicKey(ctx, pubKeyContent, proofOfPossession, principal.Name(ctx), algorithmRegistry, "signing")
 		if err != nil {
-			return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, invalidPublicKey)
-		}
-		if err := goodkey.ValidatePubKey(publicKey); err != nil {
-			return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, insecurePublicKey)
-		}
-
-		proofOfPossessionAlgo, err := signature.GetDefaultAlgorithmDetails(publicKey)
-		if err != nil {
-			return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, err.Error())
-		}
-		verifier, err := signature.LoadDefaultVerifier(publicKey)
-		if err != nil {
-			return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, err.Error())
-		}
-		// TODO: Ideally this comes from the verifier
-		hashFunc = proofOfPossessionAlgo.GetHashType()
-
-		// Check proof of possession signature
-		if err := challenges.CheckSignatureWithVerifier(verifier, proofOfPossession, principal.Name(ctx)); err != nil {
-			return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, invalidSignature)
+			return nil, nil, nil, err
 		}
 	}
 
-	// Check whether the public-key/hash algorithm combination is allowed
-	isPermitted, err := g.algorithmRegistry.IsAlgorithmPermitted(publicKey, hashFunc)
+	// Extract and verify the optional alternative public key (dual-key path only)
+	var altPublicKey crypto.PublicKey
+	if pkr := request.GetPublicKeyRequest(); pkr != nil && pkr.AltPublicKey != nil {
+		if len(pkr.AltProofOfPossession) == 0 {
+			return nil, nil, nil, handleFulcioGRPCError(ctx, codes.InvalidArgument,
+				errors.New("alt_proof_of_possession is required when alt_public_key is present"), invalidSignature)
+		}
+		var err error
+		altPublicKey, err = parseAndVerifyPublicKey(ctx, pkr.AltPublicKey.Content, pkr.AltProofOfPossession, principal.Name(ctx), algorithmRegistry, "alternative key signing")
+		if err != nil {
+			return nil, nil, nil, err
+		}
+	}
+
+	return principal, publicKey, altPublicKey, nil
+}
+
+// parseAndVerifyPublicKey parses a PEM public key, checks it is not weak, verifies proof
+// of possession, and confirms the algorithm is permitted by the registry.
+func parseAndVerifyPublicKey(ctx context.Context, keyContent string, proofOfPossession []byte,
+	principalName string, algorithmRegistry *signature.AlgorithmRegistryConfig, label string,
+) (crypto.PublicKey, error) {
+	publicKey, err := challenges.ParsePublicKey(keyContent)
+	if err != nil {
+		return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, invalidPublicKey)
+	}
+	if err := goodkey.ValidatePubKey(publicKey); err != nil {
+		return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, insecurePublicKey)
+	}
+	algoDetails, err := signature.GetDefaultAlgorithmDetails(publicKey)
+	if err != nil {
+		return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, err.Error())
+	}
+	verifier, err := signature.LoadDefaultVerifier(publicKey)
+	if err != nil {
+		return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, err.Error())
+	}
+	if err := challenges.CheckSignatureWithVerifier(verifier, proofOfPossession, principalName); err != nil {
+		return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, invalidSignature)
+	}
+	isPermitted, err := algorithmRegistry.IsAlgorithmPermitted(publicKey, algoDetails.GetHashType())
 	if err != nil {
 		return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, err.Error())
 	}
 	if !isPermitted {
-		err = fmt.Errorf("signing algorithm not permitted: %T, %s", publicKey, hashFunc)
+		err = fmt.Errorf("%s algorithm not permitted: %T", label, publicKey)
 		return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, err.Error())
+	}
+	return publicKey, nil
+}
+
+func (g *grpcaCAServer) CreateSigningCertificate(ctx context.Context, request *fulciogrpc.CreateSigningCertificateRequest) (*fulciogrpc.SigningCertificate, error) {
+	logger := log.ContextLogger(ctx)
+
+	principal, publicKey, altPublicKey, err := validateCertificateRequest(ctx, request, g.IssuerPool, g.algorithmRegistry)
+	if err != nil {
+		return nil, err
 	}
 
 	var csc *certauth.CodeSigningCertificate
@@ -173,7 +213,11 @@ func (g *grpcaCAServer) CreateSigningCertificate(ctx context.Context, request *f
 	// For CAs that do not support embedded SCTs or if the CT log is not configured
 	if sctCa, ok := g.ca.(certauth.EmbeddedSCTCA); !ok || g.ct == nil {
 		// currently configured CA doesn't support pre-certificate flow required to embed SCT in final certificate
-		csc, err = g.ca.CreateCertificate(ctx, principal, publicKey)
+		if dkCA, ok := g.ca.(certauth.DualKeyCertificateAuthority); ok && altPublicKey != nil {
+			csc, err = dkCA.CreateDualKeyCertificate(ctx, principal, publicKey, altPublicKey)
+		} else {
+			csc, err = g.ca.CreateCertificate(ctx, principal, publicKey)
+		}
 		if err != nil {
 			// if the error was due to invalid input in the request, return HTTP 400
 			if _, ok := err.(certauth.ValidationError); ok {
@@ -224,7 +268,12 @@ func (g *grpcaCAServer) CreateSigningCertificate(ctx context.Context, request *f
 			result.GetSignedCertificateDetachedSct().SignedCertificateTimestamp = sctBytes
 		}
 	} else {
-		precert, err := sctCa.CreatePrecertificate(ctx, principal, publicKey)
+		var precert *certauth.CodeSigningPreCertificate
+		if dkSctCA, ok := sctCa.(certauth.DualKeyEmbeddedSCTCA); ok && altPublicKey != nil {
+			precert, err = dkSctCA.CreateDualKeyPrecertificate(ctx, principal, publicKey, altPublicKey)
+		} else {
+			precert, err = sctCa.CreatePrecertificate(ctx, principal, publicKey)
+		}
 		if err != nil {
 			// if the error was due to invalid input in the request, return HTTP 400
 			if _, ok := err.(certauth.ValidationError); ok {
@@ -315,6 +364,72 @@ func (g *grpcaCAServer) List(_ context.Context, _ *health.HealthListRequest) (*h
 
 func (g *grpcaCAServer) Watch(_ *health.HealthCheckRequest, _ health.Health_WatchServer) error {
 	return status.Error(codes.Unimplemented, "unimplemented")
+}
+
+// createDualKeyCertificate creates an ITU-T X.509 (2019) clause 9.8 dual-key certificate
+// binding both the subject's primary and alternative public keys to the same identity.
+func (g *grpcaCAServer) createDualKeyCertificate(ctx context.Context, principal identity.Principal, publicKey, altPublicKey crypto.PublicKey) (*fulciogrpc.SigningCertificate, error) {
+	logger := log.ContextLogger(ctx)
+
+	dkCA, ok := g.ca.(certauth.DualKeyCertificateAuthority)
+	if !ok {
+		err := errors.New("configured CA does not support dual-key certificate issuance")
+		return nil, handleFulcioGRPCError(ctx, codes.Internal, err, genericCAError)
+	}
+
+	csc, err := dkCA.CreateDualKeyCertificate(ctx, principal, publicKey, altPublicKey)
+	if err != nil {
+		if _, ok := err.(certauth.ValidationError); ok {
+			return nil, handleFulcioGRPCError(ctx, codes.InvalidArgument, err, err.Error())
+		}
+		err = fmt.Errorf("error creating dual-key certificate: %w", err)
+		return nil, handleFulcioGRPCError(ctx, codes.Internal, err, genericCAError)
+	}
+
+	var sctBytes []byte
+	if g.ct != nil {
+		sct, err := g.ct.AddChain(ctx, ctl.BuildCTChain(csc.FinalCertificate, csc.FinalChain))
+		if err != nil {
+			return nil, handleFulcioGRPCError(ctx, codes.Internal, err, failedToEnterCertInCTL)
+		}
+		addChainResp, err := ctl.ToAddChainResponse(sct)
+		if err != nil {
+			return nil, handleFulcioGRPCError(ctx, codes.Internal, err, failedToMarshalSCT)
+		}
+		sctBytes, err = json.Marshal(addChainResp)
+		if err != nil {
+			return nil, handleFulcioGRPCError(ctx, codes.Internal, err, failedToMarshalSCT)
+		}
+	} else {
+		logger.Info("Skipping CT log upload for dual-key certificate.")
+	}
+
+	finalPEM, err := csc.CertPEM()
+	if err != nil {
+		return nil, handleFulcioGRPCError(ctx, codes.Internal, err, failedToMarshalCert)
+	}
+
+	finalChainPEM, err := csc.ChainPEM()
+	if err != nil {
+		return nil, handleFulcioGRPCError(ctx, codes.Internal, err, failedToMarshalCert)
+	}
+
+	result := &fulciogrpc.SigningCertificate{
+		Certificate: &fulciogrpc.SigningCertificate_SignedCertificateDetachedSct{
+			SignedCertificateDetachedSct: &fulciogrpc.SigningCertificateDetachedSCT{
+				Chain: &fulciogrpc.CertificateChain{
+					Certificates: append([]string{finalPEM}, finalChainPEM...),
+				},
+			},
+		},
+	}
+	if len(sctBytes) > 0 {
+		result.GetSignedCertificateDetachedSct().SignedCertificateTimestamp = sctBytes
+	}
+
+	metricNewEntries.Inc()
+
+	return result, nil
 }
 
 func getHashFuncForSignatureAlgorithm(signatureAlgorithm x509.SignatureAlgorithm) (crypto.Hash, error) {

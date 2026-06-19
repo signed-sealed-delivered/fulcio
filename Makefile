@@ -13,7 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-.PHONY: all test clean lint gosec cert-maker
+.PHONY: all test clean lint gosec cert-maker gen-dual-key-ca
 
 all: fulcio
 # Ensure Make is run with bash shell as some syntax below is bash-specific
@@ -72,6 +72,9 @@ fulcio: $(SRCS) ## Build Fulcio for local tests
 cert-maker: ## Build the Fulcio Certificate Maker tool
 	go build -trimpath -ldflags "$(LDFLAGS)" -o certificate-maker ./cmd/certificate_maker
 
+gen-dual-key-ca: ## Build the dual-key CA certificate generator (requires pq_circl tag)
+	go build -trimpath -ldflags "$(LDFLAGS)" -tags pq_circl -o gen-dual-key-ca ./cmd/gen_dual_key_ca
+
 test: ## Runs go test
 	go test ./...
 
@@ -79,6 +82,7 @@ clean: ## Clean the workspace
 	rm -rf dist
 	rm -rf fulcio
 	rm -rf certificate-maker
+	rm -rf gen-dual-key-ca
 	rm -rf root.pem
 	rm -rf intermediate.pem
 	rm -rf leaf.pem

@@ -275,6 +275,15 @@
           "format": "byte",
           "description": "This is a currently a signature over the `sub` claim from the OIDC identity token",
           "title": "Proof that the client possesses the private key; must be verifiable by provided public key"
+        },
+        "altPublicKey": {
+          "$ref": "#/definitions/fulciov2PublicKey",
+          "description": "Optional alternative public key for dual-key certificate issuance per ITU-T X.509\n(2019) clause 9.8. When provided, the server issues a certificate with both primary\nand alternative public keys bound to the same identity."
+        },
+        "altProofOfPossession": {
+          "type": "string",
+          "format": "byte",
+          "description": "Proof of possession for the alternative private key; must be verifiable by\nalt_public_key. Required when alt_public_key is present.\n\nThis is a signature over the `sub` claim from the OIDC identity token,\nsigned with the alternative private key."
         }
       },
       "required": [

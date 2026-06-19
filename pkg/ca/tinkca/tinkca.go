@@ -17,6 +17,7 @@ package tinkca
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"errors"
 	"os"
 	"path/filepath"
@@ -47,11 +48,18 @@ func NewTinkCA(ctx context.Context, kmsKey, tinkKeysetPath, certPath string) (ca
 	return NewTinkCAFromHandle(ctx, tinkKeysetPath, certPath, primaryKey)
 }
 
-// NewTinkCAFromHandle creates a signer from an encrypted Tink keyset, encrypted with an AEAD key.
-func NewTinkCAFromHandle(_ context.Context, tinkKeysetPath, certPath string, primaryKey tink.AEAD) (ca.CertificateAuthority, error) {
-	var tca tinkCA
+// NewSigner returns a crypto.Signer backed by an encrypted Tink keyset decrypted with kmsKey.
+func NewSigner(ctx context.Context, kmsKey, keysetPath string) (crypto.Signer, error) {
+	primaryKey, err := GetPrimaryKey(ctx, kmsKey)
+	if err != nil {
+		return nil, err
+	}
+	return newTinkSigner(keysetPath, primaryKey)
+}
 
-	f, err := os.Open(filepath.Clean(tinkKeysetPath))
+// newTinkSigner loads and unwraps a Tink keyset into a crypto.Signer.
+func newTinkSigner(keysetPath string, primaryKey tink.AEAD) (crypto.Signer, error) {
+	f, err := os.Open(filepath.Clean(keysetPath))
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +69,14 @@ func NewTinkCAFromHandle(_ context.Context, tinkKeysetPath, certPath string, pri
 	if err != nil {
 		return nil, err
 	}
-	signer, err := tinkUtils.KeyHandleToSigner(kh)
+	return tinkUtils.KeyHandleToSigner(kh)
+}
+
+// NewTinkCAFromHandle creates a signer from an encrypted Tink keyset, encrypted with an AEAD key.
+func NewTinkCAFromHandle(_ context.Context, tinkKeysetPath, certPath string, primaryKey tink.AEAD) (ca.CertificateAuthority, error) {
+	var tca tinkCA
+
+	signer, err := newTinkSigner(tinkKeysetPath, primaryKey)
 	if err != nil {
 		return nil, err
 	}

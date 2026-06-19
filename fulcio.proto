@@ -130,6 +130,20 @@ message PublicKeyRequest {
      * This is a currently a signature over the `sub` claim from the OIDC identity token
      */
     bytes proof_of_possession  = 2 [(google.api.field_behavior) = REQUIRED];
+    /*
+     * Optional alternative public key for dual-key certificate issuance per ITU-T X.509
+     * (2019) clause 9.8. When provided, the server issues a certificate with both primary
+     * and alternative public keys bound to the same identity.
+     */
+    optional PublicKey alt_public_key             = 3;
+    /*
+     * Proof of possession for the alternative private key; must be verifiable by
+     * alt_public_key. Required when alt_public_key is present.
+     *
+     * This is a signature over the `sub` claim from the OIDC identity token,
+     * signed with the alternative private key.
+     */
+    optional bytes alt_proof_of_possession        = 4;
 }
 
 message PublicKey {

@@ -18,6 +18,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -49,6 +50,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	certauth "github.com/sigstore/fulcio/pkg/ca"
+	cabaseca "github.com/sigstore/fulcio/pkg/ca/baseca"
 	"github.com/sigstore/fulcio/pkg/ca/ephemeralca"
 	"github.com/sigstore/fulcio/pkg/ca/fileca"
 	googlecav1 "github.com/sigstore/fulcio/pkg/ca/googleca/v1"
@@ -105,6 +107,14 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().String("fileca-key", "", "Path to CA encrypted private key")
 	cmd.Flags().String("fileca-key-passwd", "", "Password to decrypt CA private key")
 	cmd.Flags().Bool("fileca-watch", true, "Watch filesystem for updates")
+	cmd.Flags().String("alt-ca", "", "Backend for the alternative signing key: fileca | kmsca | pkcs11ca | tinkca (enables dual-key mode)")
+	cmd.Flags().String("alt-fileca-key", "", "Path to alternative private key PEM file (used with --alt-ca=fileca)")
+	cmd.Flags().String("alt-fileca-key-passwd", "", "Password to decrypt alternative private key (used with --alt-ca=fileca)")
+	cmd.Flags().String("alt-kmsca-resource", "", "KMS key resource URI for alternative key (used with --alt-ca=kmsca)")
+	cmd.Flags().String("alt-pkcs11ca-config-path", "", "Path to PKCS#11 config file for alternative key (used with --alt-ca=pkcs11ca)")
+	cmd.Flags().String("alt-pkcs11ca-key-label", "PKCS11CA_ALT", "PKCS#11 key label for alternative key (used with --alt-ca=pkcs11ca)")
+	cmd.Flags().String("alt-tinkca-kms-resource", "", "KMS resource URI for decrypting alternative Tink keyset (used with --alt-ca=tinkca)")
+	cmd.Flags().String("alt-tinkca-keyset-path", "", "Path to encrypted Tink keyset for alternative key (used with --alt-ca=tinkca)")
 	cmd.Flags().String("kms-resource", "", "KMS key resource path. Must be prefixed with awskms://, azurekms://, gcpkms://, or hashivault://")
 	cmd.Flags().String("kms-cert-chain-path", "", "Path to PEM-encoded CA certificate chain for KMS-backed CA")
 	cmd.Flags().Uint("gcp-kms-retries", 0, "Number of retries for GCP KMS requests")
@@ -219,6 +229,32 @@ func runServeCmd(cmd *cobra.Command, args []string) { //nolint: revive
 		log.Logger.Fatalf("--ca=%s is not a valid selection. Try: pkcs11ca, googleca, fileca, or ephemeralca", viper.GetString("ca"))
 	}
 
+	switch viper.GetString("alt-ca") {
+	case "":
+		// no alt key; single-key mode
+	case "fileca":
+		if !viper.IsSet("alt-fileca-key") {
+			log.Logger.Fatal("alt-fileca-key must be set when using --alt-ca=fileca")
+		}
+	case "kmsca":
+		if !viper.IsSet("alt-kmsca-resource") {
+			log.Logger.Fatal("alt-kmsca-resource must be set when using --alt-ca=kmsca")
+		}
+	case "pkcs11ca":
+		if !viper.IsSet("alt-pkcs11ca-config-path") {
+			log.Logger.Fatal("alt-pkcs11ca-config-path must be set when using --alt-ca=pkcs11ca")
+		}
+	case "tinkca":
+		if !viper.IsSet("alt-tinkca-kms-resource") {
+			log.Logger.Fatal("alt-tinkca-kms-resource must be set when using --alt-ca=tinkca")
+		}
+		if !viper.IsSet("alt-tinkca-keyset-path") {
+			log.Logger.Fatal("alt-tinkca-keyset-path must be set when using --alt-ca=tinkca")
+		}
+	default:
+		log.Logger.Fatalf("--alt-ca=%s is not valid; use: fileca, kmsca, pkcs11ca, tinkca", viper.GetString("alt-ca"))
+	}
+
 	// Setup the logger to dev/prod
 	log.ConfigureLogger(viper.GetString("log_type"))
 
@@ -267,11 +303,8 @@ func runServeCmd(cmd *cobra.Command, args []string) { //nolint: revive
 		}
 		baseca, err = pkcs11ca.NewPKCS11CA(params)
 	case "fileca":
-		certFile := viper.GetString("fileca-cert")
-		keyFile := viper.GetString("fileca-key")
-		keyPass := viper.GetString("fileca-key-passwd")
-		watch := viper.GetBool("fileca-watch")
-		baseca, err = fileca.NewFileCA(certFile, keyFile, keyPass, watch)
+		baseca, err = fileca.NewFileCA(viper.GetString("fileca-cert"), viper.GetString("fileca-key"),
+			viper.GetString("fileca-key-passwd"), viper.GetBool("fileca-watch"))
 	case "ephemeralca":
 		baseca, err = ephemeralca.NewEphemeralCA()
 	case "kmsca":
@@ -299,6 +332,21 @@ func runServeCmd(cmd *cobra.Command, args []string) { //nolint: revive
 		log.Logger.Fatal(err)
 	}
 	defer baseca.Close()
+
+	if altCA := viper.GetString("alt-ca"); altCA != "" {
+		altSigner, err := buildAltSigner(cmd.Context())
+		if err != nil {
+			log.Logger.Fatalf("error loading alt signer (--alt-ca=%s): %v", altCA, err)
+		}
+		signerCA, ok := baseca.(certauth.SignerWithChain)
+		if !ok {
+			log.Logger.Fatalf("--ca=%s does not support dual-key mode (must implement ca.SignerWithChain)", viper.GetString("ca"))
+		}
+		baseca, err = cabaseca.NewHybridBaseCA(signerCA, altSigner)
+		if err != nil {
+			log.Logger.Fatalf("error creating dual-key CA: %v", err)
+		}
+	}
 
 	var ctClient *ctclient.LogClient
 	if logURL := viper.GetString("ct-log-url"); logURL != "" {
@@ -410,6 +458,24 @@ func runServeCmd(cmd *cobra.Command, args []string) { //nolint: revive
 
 	// wait for http and grpc servers to shutdown
 	wg.Wait()
+}
+
+// buildAltSigner constructs a crypto.Signer from the --alt-ca backend flags.
+// It does not load a certificate chain; the alt key is validated against the
+// primary CA cert's SubjectAltPublicKeyInfo inside NewHybridBaseCA.
+func buildAltSigner(ctx context.Context) (crypto.Signer, error) {
+	switch viper.GetString("alt-ca") {
+	case "fileca":
+		return fileca.NewSigner(viper.GetString("alt-fileca-key"), viper.GetString("alt-fileca-key-passwd"))
+	case "kmsca":
+		return kmsca.NewSigner(ctx, viper.GetString("alt-kmsca-resource"))
+	case "pkcs11ca":
+		return pkcs11ca.NewSigner(viper.GetString("alt-pkcs11ca-config-path"), viper.GetString("alt-pkcs11ca-key-label"))
+	case "tinkca":
+		return tinkca.NewSigner(ctx, viper.GetString("alt-tinkca-kms-resource"), viper.GetString("alt-tinkca-keyset-path"))
+	default:
+		return nil, fmt.Errorf("unsupported --alt-ca=%s", viper.GetString("alt-ca"))
+	}
 }
 
 func checkServeCmdConfigFile() error {

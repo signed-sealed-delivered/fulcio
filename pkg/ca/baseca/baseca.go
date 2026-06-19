@@ -30,29 +30,36 @@ import (
 	"github.com/sigstore/fulcio/pkg/identity"
 )
 
-var (
-	// OIDExtensionCTPoison is defined in RFC 6962 s3.1.
-	OIDExtensionCTPoison = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 11129, 2, 4, 3}
-	// OIDExtensionCTSCT is defined in RFC 6962 s3.3.
-	OIDExtensionCTSCT = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 11129, 2, 4, 2}
-)
-
 type BaseCA struct {
 	// contains the chain of certificates and signer
 	ca.SignerWithChain
 }
 
 func (bca *BaseCA) CreatePrecertificate(ctx context.Context, principal identity.Principal, publicKey crypto.PublicKey) (*ca.CodeSigningPreCertificate, error) {
+	return bca.CreateDualKeyPrecertificate(ctx, principal, publicKey, nil)
+}
+
+// CreateDualKeyPrecertificate creates a pre-certificate embedding the subject's alternative
+// public key in SubjectAltPublicKeyInfo (OID 2.5.29.72) when altPublicKey is non-nil.
+func (bca *BaseCA) CreateDualKeyPrecertificate(ctx context.Context, principal identity.Principal, publicKey, altPublicKey crypto.PublicKey) (*ca.CodeSigningPreCertificate, error) {
 	cert, err := ca.MakeX509(ctx, principal, publicKey)
 	if err != nil {
 		return nil, err
+	}
+
+	if altPublicKey != nil {
+		ext, err := ca.SubjectAltPublicKeyInfoExtension(altPublicKey)
+		if err != nil {
+			return nil, err
+		}
+		cert.ExtraExtensions = append(cert.ExtraExtensions, ext)
 	}
 
 	certChain, privateKey := bca.GetSignerWithChain()
 
 	// Append poison extension
 	cert.ExtraExtensions = append(cert.ExtraExtensions, pkix.Extension{
-		Id:       OIDExtensionCTPoison,
+		Id:       ca.OIDExtensionCTPoison,
 		Critical: true,
 		Value:    asn1.NullBytes,
 	})
@@ -93,16 +100,16 @@ func generateSCTListExt(scts []ct.SignedCertificateTimestamp) (pkix.Extension, e
 		return pkix.Extension{}, err
 	}
 	return pkix.Extension{
-		Id:    OIDExtensionCTSCT,
+		Id:    ca.OIDExtensionCTSCT,
 		Value: extBytes,
 	}, nil
 }
 
-func (bca *BaseCA) IssueFinalCertificate(_ context.Context, precert *ca.CodeSigningPreCertificate, sct *ct.SignedCertificateTimestamp) (*ca.CodeSigningCertificate, error) {
-	// remove poison extension from precertificate.
+// buildFinalExtensions strips CT poison and appends the SCT.
+func buildFinalExtensions(precert *ca.CodeSigningPreCertificate, sct *ct.SignedCertificateTimestamp) ([]pkix.Extension, error) {
 	var exts []pkix.Extension
 	for _, ext := range precert.PreCert.Extensions {
-		if !ext.Id.Equal(OIDExtensionCTPoison) {
+		if !ext.Id.Equal(ca.OIDExtensionCTPoison) {
 			exts = append(exts, ext)
 		}
 	}
@@ -111,22 +118,41 @@ func (bca *BaseCA) IssueFinalCertificate(_ context.Context, precert *ca.CodeSign
 	if err != nil {
 		return nil, err
 	}
-	exts = append(exts, sctExt)
+	return append(exts, sctExt), nil
+}
 
+func (bca *BaseCA) IssueFinalCertificate(_ context.Context, precert *ca.CodeSigningPreCertificate, sct *ct.SignedCertificateTimestamp) (*ca.CodeSigningCertificate, error) {
+	exts, err := buildFinalExtensions(precert, sct)
+	if err != nil {
+		return nil, err
+	}
 	cert := precert.PreCert
 	cert.ExtraExtensions = exts
 	finalCertBytes, err := x509.CreateCertificate(rand.Reader, cert, precert.CertChain[0], precert.PreCert.PublicKey, precert.PrivateKey)
 	if err != nil {
 		return nil, err
 	}
-
 	return ca.CreateCSCFromDER(finalCertBytes, precert.CertChain)
 }
 
 func (bca *BaseCA) CreateCertificate(ctx context.Context, principal identity.Principal, publicKey crypto.PublicKey) (*ca.CodeSigningCertificate, error) {
+	return bca.CreateDualKeyCertificate(ctx, principal, publicKey, nil)
+}
+
+// CreateDualKeyCertificate creates a certificate embedding the subject's alternative
+// public key in SubjectAltPublicKeyInfo (OID 2.5.29.72) when altPublicKey is non-nil.
+func (bca *BaseCA) CreateDualKeyCertificate(ctx context.Context, principal identity.Principal, publicKey, altPublicKey crypto.PublicKey) (*ca.CodeSigningCertificate, error) {
 	cert, err := ca.MakeX509(ctx, principal, publicKey)
 	if err != nil {
 		return nil, err
+	}
+
+	if altPublicKey != nil {
+		ext, err := ca.SubjectAltPublicKeyInfoExtension(altPublicKey)
+		if err != nil {
+			return nil, err
+		}
+		cert.ExtraExtensions = append(cert.ExtraExtensions, ext)
 	}
 
 	certChain, privateKey := bca.GetSignerWithChain()
@@ -147,3 +173,6 @@ func (bca *BaseCA) TrustBundle(_ context.Context) ([][]*x509.Certificate, error)
 func (bca *BaseCA) Close() error {
 	return nil
 }
+
+var _ ca.DualKeyCertificateAuthority = (*BaseCA)(nil)
+var _ ca.DualKeyEmbeddedSCTCA = (*BaseCA)(nil)

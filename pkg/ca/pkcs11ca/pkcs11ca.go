@@ -18,6 +18,7 @@
 package pkcs11ca
 
 import (
+	"crypto"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -85,5 +86,20 @@ func NewPKCS11CA(params Params) (*PKCS11CA, error) {
 	pkcs11ca.SignerWithChain = &sc
 
 	return pkcs11ca, nil
+}
 
+// NewSigner returns a crypto.Signer for the PKCS#11 key identified by keyLabel.
+func NewSigner(configPath, keyLabel string) (crypto.Signer, error) {
+	p11Ctx, err := crypto11.ConfigureFromFile(configPath)
+	if err != nil {
+		return nil, err
+	}
+	signer, err := p11Ctx.FindKeyPair(nil, []byte(keyLabel))
+	if err != nil {
+		return nil, err
+	}
+	if signer == nil {
+		return nil, errors.New("cannot find private key with label " + keyLabel)
+	}
+	return signer, nil
 }

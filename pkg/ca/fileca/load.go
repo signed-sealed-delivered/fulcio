@@ -18,7 +18,6 @@ package fileca
 import (
 	"bytes"
 	"crypto"
-	"crypto/x509"
 	"errors"
 	"os"
 	"path/filepath"
@@ -28,34 +27,18 @@ import (
 )
 
 func loadKeyPair(certPath, keyPath, keyPass string) (*ca.SignerCertsMutex, error) {
-	var (
-		certs []*x509.Certificate
-		err   error
-		key   crypto.Signer
-	)
-
 	data, err := os.ReadFile(filepath.Clean(certPath))
 	if err != nil {
 		return nil, err
 	}
-	certs, err = cryptoutils.LoadCertificatesFromPEM(bytes.NewReader(data))
+	certs, err := cryptoutils.LoadCertificatesFromPEM(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
 
-	pemBytes, err := os.ReadFile(filepath.Clean(keyPath))
+	key, err := loadKey(keyPath, keyPass)
 	if err != nil {
 		return nil, err
-	}
-	opaqueKey, err := cryptoutils.UnmarshalPEMToPrivateKey(pemBytes, cryptoutils.StaticPasswordFunc([]byte(keyPass)))
-	if err != nil {
-		return nil, err
-	}
-
-	var ok bool
-	key, ok = opaqueKey.(crypto.Signer)
-	if !ok {
-		return nil, errors.New(`fileca: loaded private key can't be used to sign`)
 	}
 
 	if err := ca.VerifyCertChain(certs, key); err != nil {
@@ -63,4 +46,29 @@ func loadKeyPair(certPath, keyPath, keyPass string) (*ca.SignerCertsMutex, error
 	}
 
 	return &ca.SignerCertsMutex{Certs: certs, Signer: key}, nil
+}
+
+// NewSigner loads a private key from a PEM file and returns it as a crypto.Signer.
+func NewSigner(keyPath, keyPass string) (crypto.Signer, error) {
+	return loadKey(keyPath, keyPass)
+}
+
+// loadKey loads a private key from a PEM file.
+func loadKey(keyPath, keyPass string) (crypto.Signer, error) {
+	keyData, err := os.ReadFile(filepath.Clean(keyPath))
+	if err != nil {
+		return nil, err
+	}
+
+	opaqueKey, err := cryptoutils.UnmarshalPEMToPrivateKey(keyData, cryptoutils.StaticPasswordFunc([]byte(keyPass)))
+	if err != nil {
+		return nil, err
+	}
+
+	key, ok := opaqueKey.(crypto.Signer)
+	if !ok {
+		return nil, errors.New(`fileca: loaded private key can't be used to sign`)
+	}
+
+	return key, nil
 }

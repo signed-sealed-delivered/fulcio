@@ -36,14 +36,20 @@ type kmsCA struct {
 	baseca.BaseCA
 }
 
-func NewKMSCA(ctx context.Context, kmsKey string, certs []*x509.Certificate, opts ...signature.RPCOption) (ca.CertificateAuthority, error) {
-	var ica kmsCA
-
+// NewSigner returns a crypto.Signer backed by the KMS key at kmsKey.
+func NewSigner(ctx context.Context, kmsKey string, opts ...signature.RPCOption) (crypto.Signer, error) {
 	kmsSigner, err := kms.Get(ctx, kmsKey, crypto.SHA256, opts...)
 	if err != nil {
 		return nil, err
 	}
 	signer, _, err := kmsSigner.CryptoSigner(ctx, func(_ error) {})
+	return signer, err
+}
+
+func NewKMSCA(ctx context.Context, kmsKey string, certs []*x509.Certificate, opts ...signature.RPCOption) (ca.CertificateAuthority, error) {
+	var ica kmsCA
+
+	signer, err := NewSigner(ctx, kmsKey, opts...)
 	if err != nil {
 		return nil, err
 	}
