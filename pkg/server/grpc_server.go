@@ -23,7 +23,6 @@ import (
 	"errors"
 	"fmt"
 
-	ctclient "github.com/google/certificate-transparency-go/client"
 	health "google.golang.org/grpc/health/grpc_health_v1"
 
 	"google.golang.org/grpc/codes"
@@ -47,7 +46,7 @@ type GRPCCAServer interface {
 	health.HealthServer
 }
 
-func NewGRPCCAServer(ct *ctclient.LogClient, ca certauth.CertificateAuthority, algorithmRegistry *signature.AlgorithmRegistryConfig, ip identity.IssuerPool) GRPCCAServer {
+func NewGRPCCAServer(ct ctl.CTLogClient, ca certauth.CertificateAuthority, algorithmRegistry *signature.AlgorithmRegistryConfig, ip identity.IssuerPool) GRPCCAServer {
 	return &grpcaCAServer{
 		ct:                ct,
 		ca:                ca,
@@ -62,7 +61,7 @@ const (
 
 type grpcaCAServer struct {
 	fulciogrpc.UnimplementedCAServer
-	ct                *ctclient.LogClient
+	ct                ctl.CTLogClient
 	ca                certauth.CertificateAuthority
 	algorithmRegistry *signature.AlgorithmRegistryConfig
 	identity.IssuerPool
@@ -284,11 +283,11 @@ func (g *grpcaCAServer) CreateSigningCertificate(ctx context.Context, request *f
 			return nil, handleFulcioGRPCError(ctx, codes.Internal, err, genericCAError)
 		}
 		// submit precertificate and chain to CT log
-		sct, err := g.ct.AddPreChain(ctx, ctl.BuildCTChain(precert.PreCert, precert.CertChain))
+		scts, err := g.ct.AddPreChain(ctx, ctl.BuildCTChain(precert.PreCert, precert.CertChain))
 		if err != nil {
 			return nil, handleFulcioGRPCError(ctx, codes.Internal, err, failedToEnterCertInCTL)
 		}
-		csc, err = sctCa.IssueFinalCertificate(ctx, precert, sct)
+		csc, err = sctCa.IssueFinalCertificate(ctx, precert, scts)
 		if err != nil {
 			err = fmt.Errorf("error issuing final certificate using the pre-certificate with CA backend: %w", err)
 			return nil, handleFulcioGRPCError(ctx, codes.Internal, err, genericCAError)

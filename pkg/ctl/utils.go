@@ -15,6 +15,7 @@
 package ctl
 
 import (
+	"context"
 	"crypto/x509"
 	"encoding/base64"
 	"fmt"
@@ -22,6 +23,12 @@ import (
 	ct "github.com/google/certificate-transparency-go"
 	"github.com/google/certificate-transparency-go/tls"
 )
+
+// CTLogClient abstracts calls to a Certificate Transparency log.
+type CTLogClient interface {
+	AddChain(ctx context.Context, chain []ct.ASN1Cert) (*ct.SignedCertificateTimestamp, error)
+	AddPreChain(ctx context.Context, chain []ct.ASN1Cert) ([]*ct.SignedCertificateTimestamp, error)
+}
 
 // BuildCTChain constructs an ASN.1 encoded certificate chain for appending to the CT log.
 func BuildCTChain(cert *x509.Certificate, chain []*x509.Certificate) []ct.ASN1Cert {

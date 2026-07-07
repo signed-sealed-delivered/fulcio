@@ -54,16 +54,19 @@ import (
 	"github.com/sigstore/fulcio/pkg/ca/ephemeralca"
 	"github.com/sigstore/fulcio/pkg/ca/fileca"
 	googlecav1 "github.com/sigstore/fulcio/pkg/ca/googleca/v1"
+	"github.com/sigstore/fulcio/pkg/ca/hybrid"
 	"github.com/sigstore/fulcio/pkg/ca/kmsca"
 	"github.com/sigstore/fulcio/pkg/ca/pkcs11ca"
 	"github.com/sigstore/fulcio/pkg/ca/tinkca"
 	"github.com/sigstore/fulcio/pkg/config"
+	"github.com/sigstore/fulcio/pkg/ctl"
 	"github.com/sigstore/fulcio/pkg/generated/protobuf"
 	"github.com/sigstore/fulcio/pkg/generated/protobuf/legacy"
 	"github.com/sigstore/fulcio/pkg/identity"
 	"github.com/sigstore/fulcio/pkg/log"
 	"github.com/sigstore/fulcio/pkg/server"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
+	"github.com/sigstore/sigstore/pkg/mtccrypto"
 	"github.com/sigstore/sigstore/pkg/signature/kms/gcp"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -115,6 +118,13 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().String("alt-pkcs11ca-key-label", "PKCS11CA_ALT", "PKCS#11 key label for alternative key (used with --alt-ca=pkcs11ca)")
 	cmd.Flags().String("alt-tinkca-kms-resource", "", "KMS resource URI for decrypting alternative Tink keyset (used with --alt-ca=tinkca)")
 	cmd.Flags().String("alt-tinkca-keyset-path", "", "Path to encrypted Tink keyset for alternative key (used with --alt-ca=tinkca)")
+	cmd.Flags().Bool("mtc-primary", false, "Treat the CA primary key as MTC batch signer cosigner; primary signatureValue becomes an MTCProof")
+	cmd.Flags().Bool("mtc-alt", false, "Use a separate alt key as MTC batch signer cosigner; AltSignatureValue becomes an MTCProof")
+	cmd.Flags().String("mtc-alt-key", "", "Path to MTC alt cosigner private key (used with --mtc-alt; works for any CA backend)")
+	cmd.Flags().String("mtc-alt-key-passwd", "", "Password to decrypt MTC alt cosigner private key")
+	cmd.Flags().Int("mtc-log-number", 0, "MTC log number within this CA (1..65535)")
+	cmd.Flags().Int("mtc-batch-size", 256, "MTC batch size: number of submissions that trigger an immediate flush")
+	cmd.Flags().Duration("mtc-flush-interval", 2*time.Second, "MTC maximum time a submission waits before the batch is sealed")
 	cmd.Flags().String("kms-resource", "", "KMS key resource path. Must be prefixed with awskms://, azurekms://, gcpkms://, or hashivault://")
 	cmd.Flags().String("kms-cert-chain-path", "", "Path to PEM-encoded CA certificate chain for KMS-backed CA")
 	cmd.Flags().Uint("gcp-kms-retries", 0, "Number of retries for GCP KMS requests")
@@ -348,7 +358,7 @@ func runServeCmd(cmd *cobra.Command, args []string) { //nolint: revive
 		}
 	}
 
-	var ctClient *ctclient.LogClient
+	var ctClient ctl.CTLogClient
 	if logURL := viper.GetString("ct-log-url"); logURL != "" {
 		opts := jsonclient.Options{
 			Logger: logAdaptor{logger: log.Logger},
@@ -387,9 +397,72 @@ func runServeCmd(cmd *cobra.Command, args []string) { //nolint: revive
 				Timeout: 30 * time.Second,
 			}
 		}
-		ctClient, err = ctclient.New(logURL, httpClient, opts)
+		inner, err := ctclient.New(logURL, httpClient, opts)
 		if err != nil {
 			log.Logger.Fatal(err)
+		}
+		ctClient = server.NewMultiSCTLogClient(inner, httpClient, logURL)
+	}
+
+	switch {
+	case viper.GetBool("mtc-primary"):
+		// Primary-slot MTC: signatureValue = MTCProof.
+		// If --mtc-alt is also set, both keys become cosigners in one BatchSigner.
+		signerCA, ok := baseca.(certauth.SignerWithChain)
+		if !ok {
+			log.Logger.Fatal("configured CA does not support MTC mode (must implement ca.SignerWithChain)")
+		}
+		_, primaryRawSigner := signerCA.GetSignerWithChain()
+		primarySig, err := signature.LoadDefaultSigner(primaryRawSigner)
+		if err != nil {
+			log.Logger.Fatalf("error wrapping primary signer for MTC: %v", err)
+		}
+		cosigners := []signature.CosignerConfig{{Key: primarySig}}
+		if viper.GetBool("mtc-alt") {
+			altSig, err := loadAltMTCSigner()
+			if err != nil {
+				log.Logger.Fatalf("error loading MTC alt key: %v", err)
+			}
+			cosigners = append(cosigners, signature.CosignerConfig{Key: altSig})
+		}
+		certChain, _ := signerCA.GetSignerWithChain()
+		var buildFinalLeaf signature.BuildFinalLeaf
+		if ctClient != nil {
+			buildFinalLeaf = hybrid.NewMTCCTBuildFinalLeaf(ctClient, certChain)
+		}
+		batchSigner, err := newMTCSignerFromFlags(cosigners, buildFinalLeaf, certChain[0].RawSubjectPublicKeyInfo)
+		if err != nil {
+			log.Logger.Fatalf("error creating MTC batch signer: %v", err)
+		}
+		batchSigner.Start(cmd.Context())
+		defer batchSigner.Stop()
+		baseca, err = cabaseca.NewMTCBaseCA(signerCA, batchSigner)
+		if err != nil {
+			log.Logger.Fatalf("error creating MTC primary CA: %v", err)
+		}
+		// CT submission is handled internally by the batch signer via buildFinalLeaf.
+		// Clearing ctClient prevents grpc_server from also calling AddChain externally.
+		ctClient = nil
+	case viper.GetBool("mtc-alt"):
+		// Alt-slot MTC: AltSignatureValue = MTCProof.
+		signerCA, ok := baseca.(certauth.SignerWithChain)
+		if !ok {
+			log.Logger.Fatal("configured CA does not support MTC mode (must implement ca.SignerWithChain)")
+		}
+		altSig, err := loadAltMTCSigner()
+		if err != nil {
+			log.Logger.Fatalf("error loading MTC alt key: %v", err)
+		}
+		certChain, _ := signerCA.GetSignerWithChain()
+		batchSigner, err := newMTCSignerFromFlags([]signature.CosignerConfig{{Key: altSig}}, nil, certChain[0].RawSubjectPublicKeyInfo)
+		if err != nil {
+			log.Logger.Fatalf("error creating MTC batch signer: %v", err)
+		}
+		batchSigner.Start(cmd.Context())
+		defer batchSigner.Stop()
+		baseca, err = cabaseca.NewHybridBaseCA(signerCA, batchSigner)
+		if err != nil {
+			log.Logger.Fatalf("error creating MTC alt CA: %v", err)
 		}
 	}
 	ip := server.NewIssuerPool(cfg)
@@ -460,22 +533,57 @@ func runServeCmd(cmd *cobra.Command, args []string) { //nolint: revive
 	wg.Wait()
 }
 
-// buildAltSigner constructs a crypto.Signer from the --alt-ca backend flags.
+// buildAltSigner constructs a signature.Signer from the --alt-ca backend flags.
 // It does not load a certificate chain; the alt key is validated against the
 // primary CA cert's SubjectAltPublicKeyInfo inside NewHybridBaseCA.
-func buildAltSigner(ctx context.Context) (crypto.Signer, error) {
+func buildAltSigner(ctx context.Context) (signature.Signer, error) {
+	var rawSigner crypto.Signer
+	var err error
 	switch viper.GetString("alt-ca") {
 	case "fileca":
-		return fileca.NewSigner(viper.GetString("alt-fileca-key"), viper.GetString("alt-fileca-key-passwd"))
+		rawSigner, err = fileca.NewSigner(viper.GetString("alt-fileca-key"), viper.GetString("alt-fileca-key-passwd"))
 	case "kmsca":
-		return kmsca.NewSigner(ctx, viper.GetString("alt-kmsca-resource"))
+		rawSigner, err = kmsca.NewSigner(ctx, viper.GetString("alt-kmsca-resource"))
 	case "pkcs11ca":
-		return pkcs11ca.NewSigner(viper.GetString("alt-pkcs11ca-config-path"), viper.GetString("alt-pkcs11ca-key-label"))
+		rawSigner, err = pkcs11ca.NewSigner(viper.GetString("alt-pkcs11ca-config-path"), viper.GetString("alt-pkcs11ca-key-label"))
 	case "tinkca":
-		return tinkca.NewSigner(ctx, viper.GetString("alt-tinkca-kms-resource"), viper.GetString("alt-tinkca-keyset-path"))
+		rawSigner, err = tinkca.NewSigner(ctx, viper.GetString("alt-tinkca-kms-resource"), viper.GetString("alt-tinkca-keyset-path"))
 	default:
 		return nil, fmt.Errorf("unsupported --alt-ca=%s", viper.GetString("alt-ca"))
 	}
+	if err != nil {
+		return nil, err
+	}
+	return signature.LoadDefaultSigner(rawSigner)
+}
+
+// loadAltMTCSigner loads the MTC alt cosigner key specified by --mtc-alt-key.
+func loadAltMTCSigner() (signature.Signer, error) {
+	altKeyPath := viper.GetString("mtc-alt-key")
+	if altKeyPath == "" {
+		return nil, errors.New("--mtc-alt-key must be set when --mtc-alt is set")
+	}
+	pf := cryptoutils.SkipPassword
+	if passwd := viper.GetString("mtc-alt-key-passwd"); passwd != "" {
+		pf = cryptoutils.StaticPasswordFunc([]byte(passwd))
+	}
+	return signature.LoadSignerFromPEMFileWithOpts(altKeyPath, pf)
+}
+
+// newMTCSignerFromFlags creates an MTCSigner using the MTC flags from viper.
+// caCertSPKI is the DER-encoded SubjectPublicKeyInfo of the issuing CA
+// certificate, it is used to derive the log origin.
+// buildFinalLeaf may be nil when CT log submission is not configured.
+func newMTCSignerFromFlags(cosigners []signature.CosignerConfig, buildFinalLeaf signature.BuildFinalLeaf, caCertSPKI []byte) (*signature.MTCSigner, error) {
+	logNumber := uint16(viper.GetInt("mtc-log-number"))
+	return signature.NewMTCSigner(signature.MTCSignerConfig{
+		LogOrigin:      mtccrypto.ComputeLogOrigin(caCertSPKI, logNumber),
+		LogNumber:      logNumber,
+		Cosigners:      cosigners,
+		BatchSize:      viper.GetInt("mtc-batch-size"),
+		FlushInterval:  viper.GetDuration("mtc-flush-interval"),
+		BuildFinalLeaf: buildFinalLeaf,
+	})
 }
 
 func checkServeCmdConfigFile() error {
@@ -516,7 +624,7 @@ func duplexHealthz(_ context.Context, mux *runtime.ServeMux, endpoint string, op
 	return nil
 }
 
-func StartDuplexServer(ctx context.Context, cfg *config.FulcioConfig, ctClient *ctclient.LogClient, baseca certauth.CertificateAuthority, algorithmRegistry *signature.AlgorithmRegistryConfig, host string, port, metricsPort int, ip identity.IssuerPool) error {
+func StartDuplexServer(ctx context.Context, cfg *config.FulcioConfig, ctClient ctl.CTLogClient, baseca certauth.CertificateAuthority, algorithmRegistry *signature.AlgorithmRegistryConfig, host string, port, metricsPort int, ip identity.IssuerPool) error {
 	logger, opts := log.SetupGRPCLogging()
 
 	d := duplex.New(

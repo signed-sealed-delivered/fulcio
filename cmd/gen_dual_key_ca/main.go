@@ -16,8 +16,6 @@
 // both a primary signature and an ITU-T X.509 (2019) clause 7.2.2 alternative
 // signature. The output cert is suitable for use with --fileca-cert when
 // --fileca-alt-key is also configured.
-//
-// Must be built with -tags pq_circl when the alt key is ML-DSA.
 package main
 
 import (
@@ -34,6 +32,7 @@ import (
 
 	"github.com/sigstore/fulcio/pkg/ca/hybrid"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
+	"github.com/sigstore/sigstore/pkg/signature"
 )
 
 func main() {
@@ -70,9 +69,13 @@ func main() {
 	if err != nil {
 		fatal("parsing alt key: %v", err)
 	}
-	altSigner, ok := altKey.(crypto.Signer)
-	if !ok {
-		fatal("alt key does not implement crypto.Signer")
+	altSigner, err := signature.LoadDefaultSigner(altKey.(crypto.Signer))
+	if err != nil {
+		fatal("loading alt signer: %v", err)
+	}
+	altPub, err := altSigner.PublicKey()
+	if err != nil {
+		fatal("getting alt public key: %v", err)
 	}
 
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
@@ -98,7 +101,7 @@ func main() {
 
 	certDER, err := hybrid.CreateHybridCertificate(
 		template, template,
-		primarySigner.Public(), altSigner.Public(),
+		primarySigner.Public(), altPub,
 		primarySigner, altSigner,
 	)
 	if err != nil {

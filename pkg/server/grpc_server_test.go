@@ -55,6 +55,7 @@ import (
 	"github.com/sigstore/fulcio/pkg/ca/ephemeralca"
 	"github.com/sigstore/fulcio/pkg/certificate"
 	"github.com/sigstore/fulcio/pkg/config"
+	"github.com/sigstore/fulcio/pkg/ctl"
 	"github.com/sigstore/fulcio/pkg/generated/protobuf"
 	"github.com/sigstore/fulcio/pkg/identity"
 	v1 "github.com/sigstore/protobuf-specs/gen/pb-go/common/v1"
@@ -89,7 +90,7 @@ func passFulcioConfigThruContext(cfg *config.FulcioConfig) grpc.UnaryServerInter
 	}
 }
 
-func setupGRPCForTest(t *testing.T, cfg *config.FulcioConfig, ctl *ctclient.LogClient, ca ca.CertificateAuthority) (*grpc.Server, *grpc.ClientConn) {
+func setupGRPCForTest(t *testing.T, cfg *config.FulcioConfig, ctl ctl.CTLogClient, ca ca.CertificateAuthority) (*grpc.Server, *grpc.ClientConn) {
 	t.Helper()
 	lis = bufconn.Listen(bufSize)
 	s := grpc.NewServer(grpc.UnaryInterceptor(passFulcioConfigThruContext(cfg)))
@@ -2639,7 +2640,7 @@ func fakeCTLogServer(_ *testing.T) *httptest.Server {
 }
 
 // createCA initializes an ephemeral CA server and CT log server
-func createCA(_ *config.FulcioConfig, t *testing.T) (*ctclient.LogClient, *ephemeralca.EphemeralCA) {
+func createCA(_ *config.FulcioConfig, t *testing.T) (ctl.CTLogClient, *ephemeralca.EphemeralCA) {
 	// Stand up an ephemeral CA we can use for signing certificate requests.
 	eca, err := ephemeralca.NewEphemeralCA()
 	if err != nil {
@@ -2652,13 +2653,12 @@ func createCA(_ *config.FulcioConfig, t *testing.T) (*ctclient.LogClient, *ephem
 	}
 
 	// Create a test HTTP server to host our API.
-	ctClient, err := ctclient.New(ctlogServer.URL,
-		&http.Client{Timeout: 30 * time.Second},
-		jsonclient.Options{})
+	httpClient := &http.Client{Timeout: 30 * time.Second}
+	inner, err := ctclient.New(ctlogServer.URL, httpClient, jsonclient.Options{})
 	if err != nil {
 		t.Fatalf("error creating CT client: %v", err)
 	}
-	return ctClient, eca
+	return NewMultiSCTLogClient(inner, httpClient, ctlogServer.URL), eca
 }
 
 // generateKeyAndProof creates a public key to be certified and creates a

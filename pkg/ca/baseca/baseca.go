@@ -82,10 +82,10 @@ func (bca *BaseCA) CreateDualKeyPrecertificate(ctx context.Context, principal id
 }
 
 // From https://github.com/letsencrypt/boulder/blob/54b697d51b9f63cfd6055577cd317d4096aeab08/issuance/issuance.go#L497
-func generateSCTListExt(scts []ct.SignedCertificateTimestamp) (pkix.Extension, error) {
+func generateSCTListExt(scts []*ct.SignedCertificateTimestamp) (pkix.Extension, error) {
 	list := ctx509.SignedCertificateTimestampList{}
 	for _, sct := range scts {
-		sctBytes, err := cttls.Marshal(sct)
+		sctBytes, err := cttls.Marshal(*sct)
 		if err != nil {
 			return pkix.Extension{}, err
 		}
@@ -105,24 +105,23 @@ func generateSCTListExt(scts []ct.SignedCertificateTimestamp) (pkix.Extension, e
 	}, nil
 }
 
-// buildFinalExtensions strips CT poison and appends the SCT.
-func buildFinalExtensions(precert *ca.CodeSigningPreCertificate, sct *ct.SignedCertificateTimestamp) ([]pkix.Extension, error) {
+// buildFinalExtensions strips CT poison and appends the SCT list extension.
+func buildFinalExtensions(precert *ca.CodeSigningPreCertificate, scts []*ct.SignedCertificateTimestamp) ([]pkix.Extension, error) {
 	var exts []pkix.Extension
 	for _, ext := range precert.PreCert.Extensions {
 		if !ext.Id.Equal(ca.OIDExtensionCTPoison) {
 			exts = append(exts, ext)
 		}
 	}
-	// append SCT extension. Supports multiple SCTs, but Fulcio only writes to one log currently.
-	sctExt, err := generateSCTListExt([]ct.SignedCertificateTimestamp{*sct})
+	sctExt, err := generateSCTListExt(scts)
 	if err != nil {
 		return nil, err
 	}
 	return append(exts, sctExt), nil
 }
 
-func (bca *BaseCA) IssueFinalCertificate(_ context.Context, precert *ca.CodeSigningPreCertificate, sct *ct.SignedCertificateTimestamp) (*ca.CodeSigningCertificate, error) {
-	exts, err := buildFinalExtensions(precert, sct)
+func (bca *BaseCA) IssueFinalCertificate(_ context.Context, precert *ca.CodeSigningPreCertificate, scts []*ct.SignedCertificateTimestamp) (*ca.CodeSigningCertificate, error) {
+	exts, err := buildFinalExtensions(precert, scts)
 	if err != nil {
 		return nil, err
 	}

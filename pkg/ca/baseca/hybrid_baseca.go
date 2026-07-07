@@ -38,43 +38,16 @@ import (
 // holds the CA's alternative public key; the AltSigner is the corresponding private key.
 type HybridBaseCA struct {
 	BaseCA
-	AltSigner crypto.Signer
+	AltSigner signature.Signer
 }
 
 // NewHybridBaseCA creates a new HybridBaseCA with both primary and alternative signers.
-// It validates that the primary CA cert carries a SubjectAltPublicKeyInfo extension
-// whose public key matches altSigner, and that the cert's AltSignatureValue is valid.
-func NewHybridBaseCA(signerWithChain ca.SignerWithChain, altSigner crypto.Signer) (*HybridBaseCA, error) {
+func NewHybridBaseCA(signerWithChain ca.SignerWithChain, altSigner signature.Signer) (*HybridBaseCA, error) {
 	if altSigner == nil {
 		return nil, errors.New("alternative signer is required for dual-key CA")
 	}
-	if altSigner.Public() == nil {
-		return nil, errors.New("failed to get public key from alternative signer")
-	}
-
-	certs, _ := signerWithChain.GetSignerWithChain()
-	if len(certs) == 0 {
-		return nil, errors.New("CA cert chain is empty")
-	}
-	caCert := certs[0]
-
-	embeddedAltKey, err := cryptoutils.GetEmbeddedAltPublicKey(caCert)
-	if err != nil {
-		return nil, fmt.Errorf("CA cert is not a dual-key cert (missing SubjectAltPublicKeyInfo): %w", err)
-	}
-	if err := hybrid.VerifyHybridSignature(caCert, embeddedAltKey); err != nil {
-		return nil, fmt.Errorf("CA cert alternative signature is invalid: %w", err)
-	}
-	embeddedDER, err := cryptoutils.MarshalPublicKeyToDER(embeddedAltKey)
-	if err != nil {
-		return nil, fmt.Errorf("marshalling embedded alt public key: %w", err)
-	}
-	loadedDER, err := cryptoutils.MarshalPublicKeyToDER(altSigner.Public())
-	if err != nil {
-		return nil, fmt.Errorf("marshalling alt signer public key: %w", err)
-	}
-	if !bytes.Equal(embeddedDER, loadedDER) {
-		return nil, errors.New("alt signer public key does not match SubjectAltPublicKeyInfo in CA cert")
+	if _, err := altSigner.PublicKey(); err != nil {
+		return nil, fmt.Errorf("failed to get public key from alternative signer: %w", err)
 	}
 
 	return &HybridBaseCA{
@@ -129,7 +102,11 @@ func (hca *HybridBaseCA) CreateDualKeyPrecertificate(ctx context.Context, princi
 		cert.ExtraExtensions = append(cert.ExtraExtensions, ext)
 	}
 
-	algExt, err := hybrid.AltSignatureAlgorithmExtension(hca.AltSigner.Public())
+	altPub, err := hca.AltSigner.PublicKey()
+	if err != nil {
+		return nil, fmt.Errorf("getting alt public key: %w", err)
+	}
+	algExt, err := hybrid.AltSignatureAlgorithmExtension(altPub)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create AltSignatureAlgorithm extension: %w", err)
 	}
@@ -156,11 +133,11 @@ func (hca *HybridBaseCA) CreateDualKeyPrecertificate(ctx context.Context, princi
 	}, nil
 }
 
-// IssueFinalCertificate strips CT poison, embeds the SCT, then adds AltSignatureValue
-// over the resulting TBS (which includes the SCT) before primary-signing. Both the
-// alternative and primary signatures therefore cover the SCT.
-func (hca *HybridBaseCA) IssueFinalCertificate(_ context.Context, precert *ca.CodeSigningPreCertificate, sct *ct.SignedCertificateTimestamp) (*ca.CodeSigningCertificate, error) {
-	exts, err := buildFinalExtensions(precert, sct)
+// IssueFinalCertificate strips CT poison, embeds the SCT list, then adds AltSignatureValue
+// over the resulting TBS (which includes the SCTs) before primary-signing. Both the
+// alternative and primary signatures therefore cover the SCT list.
+func (hca *HybridBaseCA) IssueFinalCertificate(_ context.Context, precert *ca.CodeSigningPreCertificate, scts []*ct.SignedCertificateTimestamp) (*ca.CodeSigningCertificate, error) {
+	exts, err := buildFinalExtensions(precert, scts)
 	if err != nil {
 		return nil, err
 	}
@@ -179,11 +156,7 @@ func (hca *HybridBaseCA) IssueFinalCertificate(_ context.Context, precert *ca.Co
 	}
 
 	// Sign TBS with the alternative key.
-	altSigner, err := signature.LoadDefaultSigner(hca.AltSigner)
-	if err != nil {
-		return nil, fmt.Errorf("failed to load alt signer: %w", err)
-	}
-	altSig, err := altSigner.SignMessage(bytes.NewReader(tempCert.RawTBSCertificate))
+	altSig, err := hca.AltSigner.SignMessage(bytes.NewReader(tempCert.RawTBSCertificate))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create alternative signature: %w", err)
 	}

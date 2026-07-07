@@ -132,7 +132,7 @@ func TestCreatePrecertificateAndIssueFinalCertificate(t *testing.T) {
 		t.Fatalf("expected unhandled critical ext error, got %v", err)
 	}
 
-	csc, err := bca.IssueFinalCertificate(context.TODO(), precsc, &ct.SignedCertificateTimestamp{SCTVersion: 1})
+	csc, err := bca.IssueFinalCertificate(context.TODO(), precsc, []*ct.SignedCertificateTimestamp{{SCTVersion: 1}})
 	if err != nil {
 		t.Fatalf("error issuing certificate: %v", err)
 	}
